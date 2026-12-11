@@ -1,0 +1,21 @@
+[Unit]
+Description=Hetzner Cloud VPS Manager (FastAPI Backend)
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=hetznermgr
+Group=hetznermgr
+WorkingDirectory=/opt/hetzner-vps-manager/backend
+EnvironmentFile=/etc/hetzner-vps-manager/.env
+ExecStart=/opt/hetzner-vps-manager/venv/bin/gunicorn app.main:app -k uvicorn.workers.UvicornWorker --bind 127.0.0.1:8000 --workers 2 --timeout 120
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/hetzner-vps-manager /var/log/hetzner-vps-manager
+
+[Install]
+WantedBy=multi-user.target

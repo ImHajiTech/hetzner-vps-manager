@@ -1,0 +1,63 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-hetznermgr}
+      POSTGRES_USER: ${POSTGRES_USER:-hetznermgr}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - hcm_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hetznermgr} -d ${POSTGRES_DB:-hetznermgr}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - hcm_internal
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/api/health")'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - hcm_internal
+
+  caddy:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - hcm_caddy_data:/data
+      - hcm_caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - hcm_internal
+
+volumes:
+  hcm_pgdata:
+  hcm_caddy_data:
+  hcm_caddy_config:
+
+networks:
+  hcm_internal:
+    driver: bridge
