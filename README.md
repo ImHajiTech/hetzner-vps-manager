@@ -2,7 +2,7 @@
 
 # Hetzner Cloud VPS Manager
 
-**Production-ready, multilingual web dashboard for managing Hetzner Cloud VPS infrastructure via the official Hetzner Cloud API v1.**
+**Production-ready, multilingual web dashboard for managing Hetzner Cloud VPS infrastructure via the official Hetzner Cloud API v1.5**
 
 **English** | [فارسی (Persian)](./README.fa.md) | [Русский (Russian)](./README.ru.md) | [中文 (Chinese)](./README.zh.md)
 
