@@ -5,7 +5,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.admin import AdminUser
 from app.models.audit import AuditLog
-from app.security.deps import get_current_admin
+from app.security.deps import require_permission
+from app.security.permissions import get_allowed_account_ids
 
 router = APIRouter(prefix="/audit-logs", tags=["Audit Logs"])
 
@@ -17,10 +18,16 @@ def list_audit_logs(
     search: Optional[str] = Query(default=None, max_length=120),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
-    _admin: AdminUser = Depends(get_current_admin),
+    admin: AdminUser = Depends(require_permission("audit.view")),
     db: Session = Depends(get_db),
 ):
+    allowed_ids = get_allowed_account_ids(db, admin)
     q = db.query(AuditLog)
+    if allowed_ids is not None:
+        if allowed_ids:
+            q = q.filter((AuditLog.account_id.in_(allowed_ids)) | (AuditLog.admin_id == admin.id))
+        else:
+            q = q.filter(AuditLog.admin_id == admin.id)
     if operation:
         q = q.filter(AuditLog.operation.ilike(f"%{operation}%"))
     if result:

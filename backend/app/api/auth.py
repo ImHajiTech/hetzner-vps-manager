@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.models.admin import AdminSession, AdminUser
+from app.models.admin import AdminAccountAccess, AdminSession, AdminUser
+from app.security.permissions import get_effective_permissions
 from app.schemas.auth import (
     AdminProfile, ChangePasswordRequest, LoginRequest, LoginResponse,
     SessionInfo, TotpDisableRequest, TotpEnabledResponse, TotpSetupResponse, TotpVerifyRequest,
@@ -28,11 +29,20 @@ login_limiter = LoginRateLimiter(
 )
 
 
-def _to_profile(admin: AdminUser) -> AdminProfile:
+def _to_profile(admin: AdminUser, db: Session) -> AdminProfile:
+    acc_ids = (
+        []
+        if (admin.is_superuser or admin.all_accounts)
+        else [int(r[0]) for r in db.query(AdminAccountAccess.account_id).filter(AdminAccountAccess.admin_id == admin.id).all()]
+    )
     return AdminProfile(
         id=admin.id,
         username=admin.username,
         display_name=admin.display_name,
+        is_superuser=admin.is_superuser,
+        all_accounts=admin.is_superuser or admin.all_accounts,
+        allowed_account_ids=acc_ids,
+        permissions=get_effective_permissions(admin),
         totp_enabled=admin.totp_enabled,
         last_login_at=admin.last_login_at,
         created_at=admin.created_at,
@@ -133,13 +143,13 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
 
     _set_auth_cookies(response, raw_session, csrf_token)
     record_audit_log(db, operation="auth.login", result="success", admin_id=admin.id, admin_username=admin.username, ip_address=ip)
-    return LoginResponse(authenticated=True, requires_totp=False, csrf_token=csrf_token, admin=_to_profile(admin))
+    return LoginResponse(authenticated=True, requires_totp=False, csrf_token=csrf_token, admin=_to_profile(admin, db))
 
 
 @router.get("/me", response_model=LoginResponse)
-def me(auth: tuple[AdminUser, AdminSession] = Depends(get_current_session)):
+def me(auth: tuple[AdminUser, AdminSession] = Depends(get_current_session), db: Session = Depends(get_db)):
     admin, session = auth
-    return LoginResponse(authenticated=True, csrf_token=session.csrf_token, admin=_to_profile(admin))
+    return LoginResponse(authenticated=True, csrf_token=session.csrf_token, admin=_to_profile(admin, db))
 
 
 @router.post("/logout")

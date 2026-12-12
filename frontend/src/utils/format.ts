@@ -61,3 +61,20 @@ export function generateIdempotencyKey(): string {
   }
   return `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
+
+
+export function formatBytes(bytes: number | null | undefined, usePersianDigits = true): string {
+  const val = Number(bytes || 0);
+  if (!Number.isFinite(val) || val <= 0) {
+    return `${toPersianDigits('0', usePersianDigits)} GB`;
+  }
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let unitIdx = 0;
+  let num = val;
+  while (num >= 1024 && unitIdx < units.length - 1) {
+    num /= 1024;
+    unitIdx += 1;
+  }
+  const decimals = unitIdx <= 1 ? 0 : num >= 100 ? 1 : 2;
+  return `${toPersianDigits(num.toFixed(decimals), usePersianDigits)} ${units[unitIdx]}`;
+}

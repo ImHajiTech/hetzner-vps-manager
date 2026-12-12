@@ -107,6 +107,12 @@ class ServerSummary(BaseModel):
     hourly_price_gross: float
     monthly_price_gross: float
     currency: str = "EUR"
+    outgoing_traffic: int = 0
+    ingoing_traffic: int = 0
+    included_traffic: int = 0
+    total_traffic: int = 0
+    traffic_usage_percent: float = 0.0
+    traffic_overage_bytes: int = 0
     created: str
     labels: Dict[str, str] = Field(default_factory=dict)
 

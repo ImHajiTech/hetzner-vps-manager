@@ -13,7 +13,8 @@ from app.schemas.server import (
     RebuildServerRequest, RenameServerRequest, ServerListResponse, ServerSummary,
 )
 from app.security.crypto import TokenEncryptor
-from app.security.deps import get_client_ip, get_current_admin
+from app.security.deps import get_client_ip, require_permission
+from app.security.permissions import admin_has_permission, assert_account_access, get_allowed_account_ids
 from app.services.account_client_factory import get_account_and_client
 from app.services.audit_service import record_audit_log
 from app.services.cloud_init_service import build_cloud_init_yaml, validate_cloud_init_yaml
@@ -24,9 +25,13 @@ router = APIRouter(prefix="/servers", tags=["Servers"])
 
 
 @router.get("/catalog/{account_id}")
-async def get_creation_catalog(account_id: int, _admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+async def get_creation_catalog(
+    account_id: int,
+    admin: AdminUser = Depends(require_permission("servers.create", "servers.rebuild")),
+    db: Session = Depends(get_db),
+):
     """Dynamically fetch live locations, server types, OS images, SSH keys, firewalls, networks, placement groups."""
-    acc, client = get_account_and_client(db, account_id)
+    acc, client = get_account_and_client(db, account_id, admin=admin)
     try:
         locations, server_types, images, ssh_keys, firewalls, networks, placement_groups = await asyncio.gather(
             client.list_locations(),
@@ -40,7 +45,6 @@ async def get_creation_catalog(account_id: int, _admin: AdminUser = Depends(get_
     except HetznerAPIError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
-    # Expose ALL server types from Hetzner API (never hide or pre-block plans by deprecation/availability)
     active_types = []
     for st in server_types:
         prices_by_loc = {p["location"]: extract_location_price(st, p["location"]) for p in (st.get("prices") or []) if p.get("location")}
@@ -71,7 +75,6 @@ async def get_creation_catalog(account_id: int, _admin: AdminUser = Depends(get_
         })
     active_types.sort(key=lambda x: (x["group"], x["min_monthly_net"], x["cores"]))
 
-    # Format dynamic OS images (prioritize Ubuntu 24.04, 26.04, 22.04, Debian, etc. without hardcoding IDs)
     formatted_images = []
     for img in images:
         if img.get("status") != "available":
@@ -123,16 +126,25 @@ async def list_servers(
     location: Optional[str] = Query(default=None, max_length=32),
     server_type: Optional[str] = Query(default=None, max_length=64),
     status_filter: Optional[str] = Query(default=None, alias="status", max_length=32),
-    sort_by: str = Query(default="created", pattern="^(created|monthly_cost|name)$"),
+    sort_by: str = Query(default="created", pattern="^(created|monthly_cost|name|traffic)$"),
     sort_dir: str = Query(default="desc", pattern="^(asc|desc)$"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    _admin: AdminUser = Depends(get_current_admin),
+    admin: AdminUser = Depends(require_permission("servers.view")),
     db: Session = Depends(get_db),
 ):
+    allowed_ids = get_allowed_account_ids(db, admin)
+    if account_id is not None:
+        assert_account_access(db, admin, account_id)
+
     q = db.query(HetznerAccount).filter(HetznerAccount.is_enabled.is_(True))
     if account_id is not None:
         q = q.filter(HetznerAccount.id == account_id)
+    elif allowed_ids is not None:
+        if not allowed_ids:
+            return ServerListResponse(items=[], total=0, page=page, page_size=page_size, total_pages=1, errors=[])
+        q = q.filter(HetznerAccount.id.in_(allowed_ids))
+
     accounts = q.all()
     enc = TokenEncryptor()
 
@@ -159,7 +171,6 @@ async def list_servers(
         if err:
             errors.append(err)
 
-    # Filter
     if search:
         needle = search.strip().lower()
         items = [
@@ -176,10 +187,11 @@ async def list_servers(
     if status_filter:
         items = [s for s in items if s["status"].lower() == status_filter.strip().lower()]
 
-    # Sort
     reverse = sort_dir == "desc"
     if sort_by == "monthly_cost":
         items.sort(key=lambda x: x["monthly_price_net"], reverse=reverse)
+    elif sort_by == "traffic":
+        items.sort(key=lambda x: x["outgoing_traffic"], reverse=reverse)
     elif sort_by == "name":
         items.sort(key=lambda x: x["name"].lower(), reverse=reverse)
     else:
@@ -198,26 +210,21 @@ async def create_server(
     payload: CreateServerRequest,
     request: Request,
     idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
-    admin: AdminUser = Depends(get_current_admin),
+    admin: AdminUser = Depends(require_permission("servers.create")),
     db: Session = Depends(get_db),
 ):
-    # Duplicate operation protection via Idempotency Key
     if idempotency_key:
         existing = db.query(IdempotencyRecord).filter(IdempotencyRecord.idempotency_key == idempotency_key).first()
         if existing:
             return existing.response_body
 
-    acc, client = get_account_and_client(db, payload.account_id)
+    acc, client = get_account_and_client(db, payload.account_id, admin=admin)
 
-    # Do NOT pre-block server creation based on catalog availability/deprecation/price-location checks.
-    # Send the exact user-selected server_type, location, and image directly to POST /v1/servers
-    # so Hetzner Cloud API itself makes the authoritative decision.
     if payload.auto_generate_name or not payload.name:
         final_name = f"{payload.name_prefix}-{payload.location}-{secrets.token_hex(3)}"
     else:
         final_name = payload.name
 
-    # Build & validate Cloud-init user_data if provided
     final_user_data: Optional[str] = None
     if payload.user_data and payload.user_data.strip():
         final_user_data = payload.user_data.strip()
@@ -232,7 +239,6 @@ async def create_server(
         if not valid:
             raise HTTPException(status_code=400, detail=" ; ".join(errs))
 
-    # Pass numeric image ID as int if user supplied an ID, otherwise exact image name (e.g. "ubuntu-24.04")
     image_param: Any = int(payload.image) if str(payload.image).strip().isdigit() else payload.image.strip()
 
     hetzner_payload: Dict[str, Any] = {
@@ -294,8 +300,13 @@ async def create_server(
 
 
 @router.get("/{account_id}/{server_id}")
-async def get_server_detail(account_id: int, server_id: int, _admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
-    acc, client = get_account_and_client(db, account_id)
+async def get_server_detail(
+    account_id: int,
+    server_id: int,
+    admin: AdminUser = Depends(require_permission("servers.view")),
+    db: Session = Depends(get_db),
+):
+    acc, client = get_account_and_client(db, account_id, admin=admin)
     try:
         srv, actions = await asyncio.gather(client.get_server(server_id), client.list_server_actions(server_id, limit=25))
     except HetznerAPIError as exc:
@@ -319,10 +330,14 @@ async def get_server_detail(account_id: int, server_id: int, _admin: AdminUser =
 
 @router.put("/{account_id}/{server_id}/name")
 async def rename_server(
-    account_id: int, server_id: int, payload: RenameServerRequest, request: Request,
-    admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db),
+    account_id: int,
+    server_id: int,
+    payload: RenameServerRequest,
+    request: Request,
+    admin: AdminUser = Depends(require_permission("servers.rename")),
+    db: Session = Depends(get_db),
 ):
-    acc, client = get_account_and_client(db, account_id)
+    acc, client = get_account_and_client(db, account_id, admin=admin)
     ip = get_client_ip(request)
     try:
         current = await client.get_server(server_id)
@@ -339,6 +354,74 @@ async def rename_server(
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
 
+@router.post("/{account_id}/{server_id}/reset-password")
+async def reset_server_root_password(
+    account_id: int,
+    server_id: int,
+    payload: PowerActionRequest,
+    request: Request,
+    admin: AdminUser = Depends(require_permission("servers.reset_password")),
+    db: Session = Depends(get_db),
+):
+    """Reset the server's root password via Hetzner Cloud API and return the new password once."""
+    if not payload.confirm_destructive:
+        raise HTTPException(status_code=400, detail="تایید صریح مدیر برای ریست کردن رمز Root الزامی است.")
+
+    acc, client = get_account_and_client(db, account_id, admin=admin)
+    ip = get_client_ip(request)
+    srv_name = str(server_id)
+    try:
+        srv = await client.get_server(server_id)
+        srv_name = srv["name"]
+        if srv.get("status") != "running":
+            raise HTTPException(
+                status_code=400,
+                detail="برای ریست کردن رمز Root، سرور باید در وضعیت روشن (running) باشد.",
+            )
+
+        res = await client.reset_server_password(server_id)
+        root_password = res.get("root_password")
+        action = res.get("action") or {}
+        if action.get("id") and action.get("status") != "success":
+            action = await client.wait_for_action(action["id"], timeout_seconds=120)
+
+        # NEVER store or log root_password anywhere!
+        record_audit_log(
+            db,
+            operation="server.reset_password",
+            result="success",
+            admin_id=admin.id,
+            admin_username=admin.username,
+            account_id=acc.id,
+            account_name=acc.name,
+            target_server_id=server_id,
+            target_server_name=srv_name,
+            new_config={"password_reset": True},
+            ip_address=ip,
+        )
+        return {
+            "ok": True,
+            "root_password": root_password,
+            "action": action,
+            "dry_run": bool(res.get("dry_run")),
+        }
+    except HetznerAPIError as exc:
+        record_audit_log(
+            db,
+            operation="server.reset_password",
+            result="failure",
+            admin_id=admin.id,
+            admin_username=admin.username,
+            account_id=acc.id,
+            account_name=acc.name,
+            target_server_id=server_id,
+            target_server_name=srv_name,
+            error_message=exc.message,
+            ip_address=ip,
+        )
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
 @router.post("/{account_id}/{server_id}/actions/{action_name}")
 async def run_server_power_action(
     account_id: int,
@@ -346,16 +429,23 @@ async def run_server_power_action(
     action_name: str,
     payload: PowerActionRequest,
     request: Request,
-    admin: AdminUser = Depends(get_current_admin),
+    admin: AdminUser = Depends(require_permission("servers.power", "servers.backups")),
     db: Session = Depends(get_db),
 ):
-    allowed = {"poweron", "poweroff", "reboot", "reset", "shutdown", "enable_backup", "disable_backup"}
-    if action_name not in allowed:
+    power_actions = {"poweron", "poweroff", "reboot", "reset", "shutdown"}
+    backup_actions = {"enable_backup", "disable_backup"}
+    if action_name not in (power_actions | backup_actions):
         raise HTTPException(status_code=400, detail="عملیات درخواستی معتبر نیست.")
+
+    # Enforce exact granular permission for the requested action category
+    required_perm = "servers.backups" if action_name in backup_actions else "servers.power"
+    if not admin_has_permission(admin, required_perm):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"شما مجوز {required_perm} را ندارید.")
+
     if action_name in {"reset", "poweroff", "disable_backup"} and not payload.confirm_destructive:
         raise HTTPException(status_code=400, detail="تایید صریح مدیر برای اجرای این عملیات الزامی است.")
 
-    acc, client = get_account_and_client(db, account_id)
+    acc, client = get_account_and_client(db, account_id, admin=admin)
     ip = get_client_ip(request)
     srv_name = str(server_id)
     try:
@@ -380,10 +470,14 @@ async def run_server_power_action(
 
 @router.post("/{account_id}/{server_id}/rebuild")
 async def rebuild_server(
-    account_id: int, server_id: int, payload: RebuildServerRequest, request: Request,
-    admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db),
+    account_id: int,
+    server_id: int,
+    payload: RebuildServerRequest,
+    request: Request,
+    admin: AdminUser = Depends(require_permission("servers.rebuild")),
+    db: Session = Depends(get_db),
 ):
-    acc, client = get_account_and_client(db, account_id)
+    acc, client = get_account_and_client(db, account_id, admin=admin)
     ip = get_client_ip(request)
     try:
         srv = await client.get_server(server_id)
@@ -421,10 +515,10 @@ async def delete_server(
     server_id: int,
     payload: DeleteServerRequest,
     request: Request,
-    admin: AdminUser = Depends(get_current_admin),
+    admin: AdminUser = Depends(require_permission("servers.delete")),
     db: Session = Depends(get_db),
 ):
-    acc, client = get_account_and_client(db, account_id)
+    acc, client = get_account_and_client(db, account_id, admin=admin)
     ip = get_client_ip(request)
     try:
         srv = await client.get_server(server_id)

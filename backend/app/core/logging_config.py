@@ -6,7 +6,7 @@ SENSITIVE_PATTERNS = [
     (re.compile(r"(Bearer\s+)[A-Za-z0-9_\-\.=]+", re.IGNORECASE), r"\1[REDACTED]"),
     (
         re.compile(
-            r"""(['"]?(?:api_?token|password|secret|authorization|private_?key|totp_?secret)['"]?\s*[:=]\s*['"]?)([^'"\s,}]+)""",
+            r"""(['"]?(?:api_?token|root_?password|password|secret|authorization|private_?key|totp_?secret)['"]?\s*[:=]\s*['"]?)([^'"\s,}]+)""",
             re.IGNORECASE,
         ),
         r"\1[REDACTED]",
@@ -29,7 +29,7 @@ def redact_sensitive_text(text: str) -> str:
 
 def redact_dict(data: Any) -> Any:
     sensitive_keys = {
-        "password", "new_password", "current_password", "password_hash",
+        "password", "new_password", "current_password", "password_hash", "root_password",
         "token", "api_token", "encrypted_token", "authorization",
         "secret", "totp_secret", "totp_secret_encrypted", "private_key",
         "recovery_codes", "csrf_token", "session_token",

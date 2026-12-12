@@ -13,9 +13,12 @@
 ## Key Features
 
 - **4 Built-in Languages (Instant Switcher):** Full UI support for **Persian (RTL + optional Jalali calendar & Persian digits)**, **English (LTR)**, **Russian (LTR)**, and **Simplified Chinese (LTR)**.
+- **Bandwidth & Traffic Monitoring (GB/TB):** Live outgoing, incoming, combined total, and included monthly quota tracking per server and per account with usage progress bars, overage alerts, and traffic sorting.
 - **Real-Time Dashboard:** Live server metrics (total, running, stopped), IPv4/IPv6 inventory, datacenter distribution, background provisioning/upgrade tasks, estimated monthly cost breakdown per account, and recent audit activity.
 - **Dynamic VPS Provisioning:** Fetches locations, server types, pricing, and OS images (including Ubuntu 24.04 / 22.04 / 26.04 when offered) live from Hetzner API — no hardcoded image IDs. Includes a final confirmation screen and real-time action polling.
 - **Official Server Upgrade System:** Side-by-side spec & pricing comparison, architecture/disk/location compatibility checks, irreversible `upgrade_disk` safeguard, downgrade warnings, safe shutdown, official `POST /servers/{id}/actions/change_type` execution, and post-upgrade verification.
+- **Reset Server Root Password:** One-click root password reset via Hetzner Cloud API with secure one-time display (never logged or stored).
+- **Multi-Admin & Granular RBAC:** Create sub-administrators from the UI, restrict access to specific Hetzner accounts, and assign granular per-action permissions (e.g. prevent server deletion or upgrades).
 - **Full Server Lifecycle:** Power on/off, graceful shutdown, soft reboot, hard reset (with warning), rename, OS rebuild, automatic backups toggle, action history, and typed-name confirmation for deletion.
 - **Multi-Account Support:** Manage multiple Hetzner Cloud projects with separate API tokens encrypted at rest via **MultiFernet** (with key rotation support). Tokens are never exposed to frontend JavaScript.
 - **Cloud-Init & Firewall Security:** Visual Ubuntu Cloud-Init builder (SSH hardening, UFW, Fail2ban, Unattended Upgrades, Docker, Swap) with YAML validation, SSH public key management (rejects private keys), and Hetzner Firewalls with anti-lockout protection.

@@ -6,7 +6,7 @@ import {
 import { apiRequest } from '../services/api';
 import { useSettings } from '../hooks/useSettings';
 import { useI18n } from '../i18n/useI18n';
-import { formatDate, formatEur, formatNumber } from '../utils/format';
+import { formatBytes, formatDate, formatEur, formatNumber } from '../utils/format';
 import { StatusBadge } from '../components/StatusBadge';
 
 export const DashboardPage: React.FC = () => {
@@ -86,7 +86,7 @@ export const DashboardPage: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
         <div className="card p-5">
           <div className="flex items-center justify-between text-slate-400 text-xs mb-2">
             <span>{t('dash.totalServers')}</span>
@@ -147,6 +147,20 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
         </div>
+
+        <div className="card p-5">
+          <div className="flex items-center justify-between text-slate-400 text-xs mb-2">
+            <span>{t('dash.totalTraffic')}</span>
+            <Activity className="w-4 h-4 text-cyan-400" />
+          </div>
+          <div className="text-2xl font-bold text-white ltr-tech text-start">{formatBytes(data.total_outgoing_traffic, p)}</div>
+          <div className="text-[11px] text-slate-400 mt-2">
+            {t('dash.trafficOutIn', { out: formatBytes(data.total_outgoing_traffic, p), inc: formatBytes(data.total_ingoing_traffic, p) })}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {t('dash.trafficQuota', { quota: formatBytes(data.total_included_traffic, p) })}
+          </div>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -185,6 +199,7 @@ export const DashboardPage: React.FC = () => {
                   <tr className="text-slate-400 border-b border-slate-800">
                     <th className="text-start pb-2">{t('dash.colAccount')}</th>
                     <th className="text-start pb-2">{t('dash.colServers')}</th>
+                    <th className="text-start pb-2">{t('dash.colTraffic')}</th>
                     <th className="text-end pb-2">{t('dash.colMonthly')}</th>
                   </tr>
                 </thead>
@@ -193,6 +208,7 @@ export const DashboardPage: React.FC = () => {
                     <tr key={ac.account_id}>
                       <td className="py-2.5 text-slate-200 font-medium">{ac.account_name}</td>
                       <td className="py-2.5 text-slate-300">{formatNumber(ac.servers_count, p)}</td>
+                      <td className="py-2.5 ltr-tech text-blue-300">{formatBytes(ac.outgoing_traffic, p)}</td>
                       <td className="py-2.5 text-end ltr-tech text-emerald-400 font-semibold">
                         {formatEur(settings.show_gross_prices ? ac.monthly_gross : ac.monthly_net, p)}
                       </td>

@@ -1,10 +1,12 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { apiRequest, setCsrfToken } from '../services/api';
 import { AdminProfile } from '../types';
 
 interface AuthContextValue {
   admin: AdminProfile | null;
   loading: boolean;
+  isSuperuser: boolean;
+  hasPermission: (perm: string) => boolean;
   refresh: () => Promise<void>;
   login: (username: string, password: string, totpCode?: string) => Promise<{ requires_totp: boolean }>;
   logout: () => Promise<void>;
@@ -55,8 +57,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const isSuperuser = Boolean(admin?.is_superuser);
+  const hasPermission = useCallback(
+    (perm: string) => {
+      if (!admin) return false;
+      if (admin.is_superuser) return true;
+      return (admin.permissions || []).includes(perm);
+    },
+    [admin]
+  );
+
   return (
-    <AuthContext.Provider value={{ admin, loading, refresh, login, logout }}>
+    <AuthContext.Provider value={{ admin, loading, isSuperuser, hasPermission, refresh, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

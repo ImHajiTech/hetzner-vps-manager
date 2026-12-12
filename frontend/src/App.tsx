@@ -14,6 +14,7 @@ import { AccountsPage } from './pages/AccountsPage';
 import { SshKeysPage } from './pages/SshKeysPage';
 import { FirewallsPage } from './pages/FirewallsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
+import { AdminsPage } from './pages/AdminsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SecuritySettingsPage } from './pages/SecuritySettingsPage';
 
@@ -52,6 +53,7 @@ export const App: React.FC = () => {
                 <Route path="ssh-keys" element={<SshKeysPage />} />
                 <Route path="firewalls" element={<FirewallsPage />} />
                 <Route path="audit-logs" element={<AuditLogsPage />} />
+                <Route path="admins" element={<AdminsPage />} />
                 <Route path="settings" element={<SettingsPage />} />
                 <Route path="security" element={<SecuritySettingsPage />} />
               </Route>

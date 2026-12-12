@@ -7,7 +7,8 @@ from app.models.account import HetznerAccount
 from app.models.admin import AdminUser
 from app.schemas.resources import SshKeyCreate
 from app.security.crypto import TokenEncryptor
-from app.security.deps import get_client_ip, get_current_admin
+from app.security.deps import get_client_ip, require_permission
+from app.security.permissions import assert_account_access, get_allowed_account_ids
 from app.services.account_client_factory import get_account_and_client
 from app.services.audit_service import record_audit_log
 from app.services.hetzner_client import HetznerAPIError, HetznerCloudClient
@@ -16,10 +17,23 @@ router = APIRouter(prefix="/ssh-keys", tags=["SSH Keys"])
 
 
 @router.get("")
-async def list_ssh_keys(account_id: Optional[int] = Query(default=None), _admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+async def list_ssh_keys(
+    account_id: Optional[int] = Query(default=None),
+    admin: AdminUser = Depends(require_permission("ssh_keys.manage", "servers.create")),
+    db: Session = Depends(get_db),
+):
+    allowed_ids = get_allowed_account_ids(db, admin)
+    if account_id is not None:
+        assert_account_access(db, admin, account_id)
+
     q = db.query(HetznerAccount).filter(HetznerAccount.is_enabled.is_(True))
     if account_id:
         q = q.filter(HetznerAccount.id == account_id)
+    elif allowed_ids is not None:
+        if not allowed_ids:
+            return {"items": [], "errors": []}
+        q = q.filter(HetznerAccount.id.in_(allowed_ids))
+
     accounts = q.all()
     enc = TokenEncryptor()
 
@@ -41,8 +55,13 @@ async def list_ssh_keys(account_id: Optional[int] = Query(default=None), _admin:
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-async def create_ssh_key(payload: SshKeyCreate, request: Request, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
-    acc, client = get_account_and_client(db, payload.account_id)
+async def create_ssh_key(
+    payload: SshKeyCreate,
+    request: Request,
+    admin: AdminUser = Depends(require_permission("ssh_keys.manage")),
+    db: Session = Depends(get_db),
+):
+    acc, client = get_account_and_client(db, payload.account_id, admin=admin)
     ip = get_client_ip(request)
     try:
         res = await client.create_ssh_key(payload.name.strip(), payload.public_key, payload.labels)
@@ -58,8 +77,14 @@ async def create_ssh_key(payload: SshKeyCreate, request: Request, admin: AdminUs
 
 
 @router.delete("/{account_id}/{key_id}")
-async def delete_ssh_key(account_id: int, key_id: int, request: Request, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
-    acc, client = get_account_and_client(db, account_id)
+async def delete_ssh_key(
+    account_id: int,
+    key_id: int,
+    request: Request,
+    admin: AdminUser = Depends(require_permission("ssh_keys.manage")),
+    db: Session = Depends(get_db),
+):
+    acc, client = get_account_and_client(db, account_id, admin=admin)
     ip = get_client_ip(request)
     try:
         await client.delete_ssh_key(key_id)

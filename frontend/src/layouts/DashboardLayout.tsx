@@ -2,30 +2,46 @@ import React, { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
   Activity, Cloud, KeyRound, LayoutDashboard, LogOut,
-  Menu, PlusCircle, Server, Settings, Shield, ShieldAlert, WalletCards, X,
+  Menu, PlusCircle, Server, Settings, Shield, ShieldAlert, Users, WalletCards, X,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useSettings } from '../hooks/useSettings';
 import { useI18n } from '../i18n/useI18n';
 import { LanguageSwitcher } from '../components/LanguageSwitcher';
 
-const NAV_ITEMS = [
+interface NavEntry {
+  to: string;
+  key: string;
+  icon: React.ComponentType<{ className?: string }>;
+  end?: boolean;
+  perm?: string;
+  superuserOnly?: boolean;
+}
+
+const NAV_ITEMS: NavEntry[] = [
   { to: '/', key: 'nav.dashboard', icon: LayoutDashboard, end: true },
-  { to: '/servers', key: 'nav.servers', icon: Server },
-  { to: '/create-vps', key: 'nav.createVps', icon: PlusCircle },
-  { to: '/accounts', key: 'nav.accounts', icon: WalletCards },
-  { to: '/ssh-keys', key: 'nav.sshKeys', icon: KeyRound },
-  { to: '/firewalls', key: 'nav.firewalls', icon: Shield },
-  { to: '/audit-logs', key: 'nav.auditLogs', icon: Activity },
-  { to: '/settings', key: 'nav.settings', icon: Settings },
+  { to: '/servers', key: 'nav.servers', icon: Server, perm: 'servers.view' },
+  { to: '/create-vps', key: 'nav.createVps', icon: PlusCircle, perm: 'servers.create' },
+  { to: '/accounts', key: 'nav.accounts', icon: WalletCards, perm: 'accounts.manage' },
+  { to: '/ssh-keys', key: 'nav.sshKeys', icon: KeyRound, perm: 'ssh_keys.manage' },
+  { to: '/firewalls', key: 'nav.firewalls', icon: Shield, perm: 'firewalls.manage' },
+  { to: '/audit-logs', key: 'nav.auditLogs', icon: Activity, perm: 'audit.view' },
+  { to: '/admins', key: 'nav.admins', icon: Users, superuserOnly: true },
+  { to: '/settings', key: 'nav.settings', icon: Settings, perm: 'settings.manage' },
   { to: '/security', key: 'nav.security', icon: ShieldAlert },
 ];
 
 export const DashboardLayout: React.FC = () => {
-  const { admin, logout } = useAuth();
+  const { admin, isSuperuser, hasPermission, logout } = useAuth();
   const { settings } = useSettings();
   const { t, isRtl } = useI18n();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const visibleNav = NAV_ITEMS.filter((item) => {
+    if (item.superuserOnly) return isSuperuser;
+    if (item.perm) return hasPermission(item.perm);
+    return true;
+  });
 
   const sidePosClass = isRtl
     ? `right-0 border-l ${sidebarOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'}`
@@ -56,7 +72,7 @@ export const DashboardLayout: React.FC = () => {
         </div>
 
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.map(({ to, key, icon: Icon, end }) => (
+          {visibleNav.map(({ to, key, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
@@ -104,10 +120,12 @@ export const DashboardLayout: React.FC = () => {
           </div>
           <div className="flex items-center gap-2.5">
             <LanguageSwitcher compact />
-            <NavLink to="/create-vps" className="btn-primary py-2 px-3.5 text-xs">
-              <PlusCircle className="w-4 h-4" />
-              {t('nav.newVpsBtn')}
-            </NavLink>
+            {hasPermission('servers.create') && (
+              <NavLink to="/create-vps" className="btn-primary py-2 px-3.5 text-xs">
+                <PlusCircle className="w-4 h-4" />
+                {t('nav.newVpsBtn')}
+              </NavLink>
+            )}
           </div>
         </header>
 

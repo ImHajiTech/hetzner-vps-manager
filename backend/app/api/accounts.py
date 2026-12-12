@@ -4,10 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.account import HetznerAccount
-from app.models.admin import AdminUser
+from app.models.admin import AdminAccountAccess, AdminUser
 from app.schemas.account import AccountCreate, AccountOut, AccountRotateToken, AccountTestResult, AccountUpdate
 from app.security.crypto import TokenEncryptor, mask_api_token
-from app.security.deps import get_client_ip, get_current_admin
+from app.security.deps import get_client_ip, get_current_admin, require_permission
+from app.security.permissions import assert_account_access, get_allowed_account_ids
 from app.services.account_client_factory import get_account_and_client
 from app.services.audit_service import record_audit_log
 from app.services.hetzner_client import HetznerAPIError
@@ -31,12 +32,23 @@ def _to_out(a: HetznerAccount) -> AccountOut:
 
 
 @router.get("", response_model=List[AccountOut])
-def list_accounts(_admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
-    return [_to_out(a) for a in db.query(HetznerAccount).order_by(HetznerAccount.created_at.desc()).all()]
+def list_accounts(admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+    allowed_ids = get_allowed_account_ids(db, admin)
+    q = db.query(HetznerAccount)
+    if allowed_ids is not None:
+        if not allowed_ids:
+            return []
+        q = q.filter(HetznerAccount.id.in_(allowed_ids))
+    return [_to_out(a) for a in q.order_by(HetznerAccount.created_at.desc()).all()]
 
 
 @router.post("", response_model=AccountOut, status_code=status.HTTP_201_CREATED)
-def create_account(payload: AccountCreate, request: Request, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+def create_account(
+    payload: AccountCreate,
+    request: Request,
+    admin: AdminUser = Depends(require_permission("accounts.manage")),
+    db: Session = Depends(get_db),
+):
     if db.query(HetznerAccount).filter(HetznerAccount.name == payload.name.strip()).first():
         raise HTTPException(status_code=409, detail="حسابی با این نام از قبل وجود دارد.")
     enc = TokenEncryptor()
@@ -49,6 +61,10 @@ def create_account(payload: AccountCreate, request: Request, admin: AdminUser = 
         is_enabled=payload.is_enabled,
     )
     db.add(acc)
+    db.flush()
+    # If a scoped non-superuser creates an account, automatically grant them access to it
+    if not admin.is_superuser and not admin.all_accounts:
+        db.add(AdminAccountAccess(admin_id=admin.id, account_id=acc.id))
     db.commit()
     db.refresh(acc)
     record_audit_log(
@@ -66,7 +82,14 @@ def create_account(payload: AccountCreate, request: Request, admin: AdminUser = 
 
 
 @router.patch("/{account_id}", response_model=AccountOut)
-def update_account(account_id: int, payload: AccountUpdate, request: Request, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+def update_account(
+    account_id: int,
+    payload: AccountUpdate,
+    request: Request,
+    admin: AdminUser = Depends(require_permission("accounts.manage")),
+    db: Session = Depends(get_db),
+):
+    assert_account_access(db, admin, account_id)
     acc = db.query(HetznerAccount).filter(HetznerAccount.id == account_id).first()
     if not acc:
         raise HTTPException(status_code=404, detail="حساب یافت نشد.")
@@ -98,7 +121,14 @@ def update_account(account_id: int, payload: AccountUpdate, request: Request, ad
 
 
 @router.post("/{account_id}/rotate-token", response_model=AccountOut)
-def rotate_token(account_id: int, payload: AccountRotateToken, request: Request, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+def rotate_token(
+    account_id: int,
+    payload: AccountRotateToken,
+    request: Request,
+    admin: AdminUser = Depends(require_permission("accounts.manage")),
+    db: Session = Depends(get_db),
+):
+    assert_account_access(db, admin, account_id)
     acc = db.query(HetznerAccount).filter(HetznerAccount.id == account_id).first()
     if not acc:
         raise HTTPException(status_code=404, detail="حساب یافت نشد.")
@@ -127,8 +157,12 @@ def rotate_token(account_id: int, payload: AccountRotateToken, request: Request,
 
 
 @router.post("/{account_id}/test", response_model=AccountTestResult)
-async def test_account(account_id: int, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
-    acc, client = get_account_and_client(db, account_id, require_enabled=False)
+async def test_account(
+    account_id: int,
+    admin: AdminUser = Depends(require_permission("accounts.manage")),
+    db: Session = Depends(get_db),
+):
+    acc, client = get_account_and_client(db, account_id, admin=admin, require_enabled=False)
     now = datetime.now(timezone.utc)
     try:
         res = await client.test_connection()
@@ -152,7 +186,13 @@ async def test_account(account_id: int, admin: AdminUser = Depends(get_current_a
 
 
 @router.delete("/{account_id}")
-def delete_account(account_id: int, request: Request, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+def delete_account(
+    account_id: int,
+    request: Request,
+    admin: AdminUser = Depends(require_permission("accounts.manage")),
+    db: Session = Depends(get_db),
+):
+    assert_account_access(db, admin, account_id)
     acc = db.query(HetznerAccount).filter(HetznerAccount.id == account_id).first()
     if not acc:
         raise HTTPException(status_code=404, detail="حساب یافت نشد.")

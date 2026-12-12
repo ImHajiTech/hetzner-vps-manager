@@ -4,9 +4,17 @@ export interface AdminProfile {
   id: number;
   username: string;
   display_name: string;
+  is_superuser: boolean;
+  all_accounts: boolean;
+  allowed_account_ids: number[];
+  permissions: string[];
   totp_enabled: boolean;
   last_login_at: string | null;
   created_at: string;
+}
+
+export interface AdminUserRecord extends AdminProfile {
+  is_active: boolean;
 }
 
 export interface HetznerAccount {
@@ -46,6 +54,12 @@ export interface ServerSummary {
   hourly_price_gross: number;
   monthly_price_gross: number;
   currency: string;
+  outgoing_traffic: number;
+  ingoing_traffic: number;
+  included_traffic: number;
+  total_traffic: number;
+  traffic_usage_percent: number;
+  traffic_overage_bytes: number;
   created: string;
   labels: Record<string, string>;
 }

@@ -18,6 +18,10 @@ class AdminUser(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_superuser: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
+    # RBAC & Account Scoping
+    all_accounts: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    permissions: Mapped[list | None] = mapped_column(JSON, nullable=True)
+
     # TOTP 2FA
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     totp_secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -30,6 +34,20 @@ class AdminUser(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
     sessions = relationship("AdminSession", back_populates="admin", cascade="all, delete-orphan")
+    account_accesses = relationship("AdminAccountAccess", back_populates="admin", cascade="all, delete-orphan")
+
+
+class AdminAccountAccess(Base):
+    __tablename__ = "admin_account_access"
+
+    admin_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("admin_users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    account_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("hetzner_accounts.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+
+    admin = relationship("AdminUser", back_populates="account_accesses")
 
 
 class AdminSession(Base):

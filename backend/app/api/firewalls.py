@@ -8,7 +8,8 @@ from app.models.account import HetznerAccount
 from app.models.admin import AdminUser
 from app.schemas.resources import FirewallAssignRequest, FirewallCreate, FirewallRuleSchema, FirewallUpdateRules
 from app.security.crypto import TokenEncryptor
-from app.security.deps import get_client_ip, get_current_admin
+from app.security.deps import get_client_ip, require_permission
+from app.security.permissions import assert_account_access, get_allowed_account_ids
 from app.services.account_client_factory import get_account_and_client
 from app.services.audit_service import record_audit_log
 from app.services.hetzner_client import HetznerAPIError, HetznerCloudClient
@@ -56,10 +57,17 @@ def _has_ssh_inbound_rule(rules: List[Dict[str, Any]]) -> bool:
 
 
 @router.get("")
-async def list_firewalls(account_id: Optional[int] = Query(default=None), _admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+async def list_firewalls(account_id: Optional[int] = Query(default=None), admin: AdminUser = Depends(require_permission('firewalls.manage', 'servers.create')), db: Session = Depends(get_db)):
+    allowed_ids = get_allowed_account_ids(db, admin)
+    if account_id is not None:
+        assert_account_access(db, admin, account_id)
     q = db.query(HetznerAccount).filter(HetznerAccount.is_enabled.is_(True))
     if account_id:
         q = q.filter(HetznerAccount.id == account_id)
+    elif allowed_ids is not None:
+        if not allowed_ids:
+            return {"items": [], "errors": []}
+        q = q.filter(HetznerAccount.id.in_(allowed_ids))
     accounts = q.all()
     enc = TokenEncryptor()
 
@@ -80,8 +88,8 @@ async def list_firewalls(account_id: Optional[int] = Query(default=None), _admin
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-async def create_firewall(payload: FirewallCreate, request: Request, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
-    acc, client = get_account_and_client(db, payload.account_id)
+async def create_firewall(payload: FirewallCreate, request: Request, admin: AdminUser = Depends(require_permission('firewalls.manage')), db: Session = Depends(get_db)):
+    acc, client = get_account_and_client(db, payload.account_id, admin=admin)
     rules = _normalize_rules(payload.rules)
     apply_to = [{"type": "server", "server": {"id": sid}} for sid in payload.apply_to_server_ids]
     ip = get_client_ip(request)
@@ -101,9 +109,9 @@ async def create_firewall(payload: FirewallCreate, request: Request, admin: Admi
 @router.put("/{account_id}/{firewall_id}/rules")
 async def update_firewall_rules(
     account_id: int, firewall_id: int, payload: FirewallUpdateRules, request: Request,
-    admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db),
+    admin: AdminUser = Depends(require_permission('firewalls.manage')), db: Session = Depends(get_db),
 ):
-    acc, client = get_account_and_client(db, account_id)
+    acc, client = get_account_and_client(db, account_id, admin=admin)
     rules = _normalize_rules(payload.rules)
     ip = get_client_ip(request)
 
@@ -133,8 +141,8 @@ async def update_firewall_rules(
 
 
 @router.post("/{account_id}/{firewall_id}/apply")
-async def apply_firewall(account_id: int, firewall_id: int, payload: FirewallAssignRequest, request: Request, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
-    acc, client = get_account_and_client(db, account_id)
+async def apply_firewall(account_id: int, firewall_id: int, payload: FirewallAssignRequest, request: Request, admin: AdminUser = Depends(require_permission('firewalls.manage')), db: Session = Depends(get_db)):
+    acc, client = get_account_and_client(db, account_id, admin=admin)
     ip = get_client_ip(request)
     try:
         res = await client.apply_firewall(firewall_id, payload.server_ids)
@@ -145,8 +153,8 @@ async def apply_firewall(account_id: int, firewall_id: int, payload: FirewallAss
 
 
 @router.post("/{account_id}/{firewall_id}/remove")
-async def remove_firewall(account_id: int, firewall_id: int, payload: FirewallAssignRequest, request: Request, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
-    acc, client = get_account_and_client(db, account_id)
+async def remove_firewall(account_id: int, firewall_id: int, payload: FirewallAssignRequest, request: Request, admin: AdminUser = Depends(require_permission('firewalls.manage')), db: Session = Depends(get_db)):
+    acc, client = get_account_and_client(db, account_id, admin=admin)
     ip = get_client_ip(request)
     try:
         res = await client.remove_firewall(firewall_id, payload.server_ids)
@@ -157,8 +165,8 @@ async def remove_firewall(account_id: int, firewall_id: int, payload: FirewallAs
 
 
 @router.delete("/{account_id}/{firewall_id}")
-async def delete_firewall(account_id: int, firewall_id: int, request: Request, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
-    acc, client = get_account_and_client(db, account_id)
+async def delete_firewall(account_id: int, firewall_id: int, request: Request, admin: AdminUser = Depends(require_permission('firewalls.manage')), db: Session = Depends(get_db)):
+    acc, client = get_account_and_client(db, account_id, admin=admin)
     ip = get_client_ip(request)
     try:
         await client.delete_firewall(firewall_id)

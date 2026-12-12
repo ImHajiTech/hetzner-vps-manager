@@ -5,6 +5,7 @@ from app.core.database import get_db
 from app.models.admin import AdminUser
 from app.models.task import BackgroundTask
 from app.security.deps import get_current_admin
+from app.security.permissions import assert_account_access, get_allowed_account_ids
 
 router = APIRouter(prefix="/tasks", tags=["Background Tasks"])
 
@@ -36,10 +37,15 @@ def list_tasks(
     task_type: Optional[str] = Query(default=None),
     status_filter: Optional[str] = Query(default=None, alias="status"),
     limit: int = Query(default=30, ge=1, le=100),
-    _admin: AdminUser = Depends(get_current_admin),
+    admin: AdminUser = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
+    allowed_ids = get_allowed_account_ids(db, admin)
     q = db.query(BackgroundTask)
+    if allowed_ids is not None:
+        if not allowed_ids:
+            return {"items": []}
+        q = q.filter(BackgroundTask.account_id.in_(allowed_ids))
     if task_type:
         q = q.filter(BackgroundTask.task_type == task_type)
     if status_filter:
@@ -49,8 +55,9 @@ def list_tasks(
 
 
 @router.get("/{task_id}")
-def get_task(task_id: str, _admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+def get_task(task_id: str, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
     t = db.query(BackgroundTask).filter(BackgroundTask.id == task_id).first()
     if not t:
         raise HTTPException(status_code=404, detail="تسک مورد نظر یافت نشد.")
+    assert_account_access(db, admin, t.account_id)
     return _serialize(t)

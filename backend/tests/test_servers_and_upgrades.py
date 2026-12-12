@@ -214,3 +214,28 @@ def test_bigint_hetzner_action_and_server_ids(db_session):
     assert fetched_task is not None
     assert fetched_task.hetzner_action_id == big_action_id
     assert fetched_task.server_id == big_server_id
+
+
+def test_server_traffic_normalization():
+    from app.services.hetzner_client import normalize_server_summary
+
+    srv = dict(SAMPLE_SERVER)
+    # 5 TiB outgoing, 1 TiB ingoing, 20 TiB included
+    tib = 1024 ** 4
+    srv["outgoing_traffic"] = 5 * tib
+    srv["ingoing_traffic"] = 1 * tib
+    srv["included_traffic"] = 20 * tib
+
+    summary = normalize_server_summary(srv, 1, "Main")
+    assert summary["outgoing_traffic"] == 5 * tib
+    assert summary["ingoing_traffic"] == 1 * tib
+    assert summary["included_traffic"] == 20 * tib
+    assert summary["total_traffic"] == 6 * tib
+    assert summary["traffic_usage_percent"] == 25.0
+    assert summary["traffic_overage_bytes"] == 0
+
+    # Overage case: 22 TiB outgoing on 20 TiB included
+    srv["outgoing_traffic"] = 22 * tib
+    over = normalize_server_summary(srv, 1, "Main")
+    assert over["traffic_usage_percent"] == 110.0
+    assert over["traffic_overage_bytes"] == 2 * tib

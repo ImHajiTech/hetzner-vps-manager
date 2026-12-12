@@ -6,10 +6,10 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.admin import AdminSession, AdminUser
 from app.security.crypto import hash_token_sha256
+from app.security.permissions import admin_has_any_permission
 
 
 def get_client_ip(request: Request) -> str:
-    # Trust X-Forwarded-For only from reverse proxy on loopback/private docker network
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
         return forwarded.split(",")[0].strip()
@@ -52,7 +52,6 @@ def get_current_session(
         db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired")
 
-    # Enforce CSRF verification on all state-changing HTTP methods
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         effective_csrf_cookie = csrf_cookie or request.cookies.get(settings.CSRF_COOKIE_NAME)
         if (
@@ -67,7 +66,6 @@ def get_current_session(
     if not admin:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Administrator account disabled")
 
-    # Slide activity window
     session.last_active_at = now
     db.commit()
     return admin, session
@@ -77,3 +75,24 @@ def get_current_admin(
     auth: tuple[AdminUser, AdminSession] = Depends(get_current_session),
 ) -> AdminUser:
     return auth[0]
+
+
+def require_superuser(admin: AdminUser = Depends(get_current_admin)) -> AdminUser:
+    if not admin.is_superuser:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="این بخش فقط برای مدیر ارشد (Superuser) در دسترس است.",
+        )
+    return admin
+
+
+def require_permission(*permissions: str):
+    """Server-side RBAC enforcement dependency: admin must have at least one listed permission (or be superuser)."""
+    def _checker(admin: AdminUser = Depends(get_current_admin)) -> AdminUser:
+        if not admin_has_any_permission(admin, permissions):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"شما مجوز لازم ({', '.join(permissions)}) را برای این عملیات ندارید.",
+            )
+        return admin
+    return _checker

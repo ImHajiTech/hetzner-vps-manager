@@ -1,38 +1,48 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Safe in-place update script: NEVER overwrites .env, database, or user data.
-APP_USER="hetznermgr"
-APP_DIR="/opt/hetzner-vps-manager"
-ENV_FILE="/etc/hetzner-vps-manager/.env"
-DEPLOY_MODE="${DEPLOY_MODE:-native}"
-
-if [[ $EUID -ne 0 ]]; then
-  echo "Run as root: sudo bash scripts/update.sh"
+if [[ $# -lt 1 ]]; then
+  echo "Usage: sudo bash /opt/hetzner-vps-panel/scripts/update.sh /path/to/new-release.zip"
   exit 1
 fi
 
-SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-echo "==> Updating code in $APP_DIR (preserving .env and database)..."
-rsync -a --exclude='.git' --exclude='node_modules' --exclude='venv' --exclude='.env' "$SCRIPT_ROOT/" "$APP_DIR/"
-chown -R "$APP_USER:$APP_USER" "$APP_DIR"
+NEW_ZIP="$1"
+APP_DIR="/opt/hetzner-vps-panel"
 
-if [[ "$DEPLOY_MODE" == "docker" ]]; then
-  cd "$APP_DIR"
-  docker compose build backend caddy
-  docker compose up -d --no-deps backend caddy
-  docker compose ps
-else
-  set -a; source "$ENV_FILE"; set +a
-  sudo -u "$APP_USER" "$APP_DIR/venv/bin/pip" install -r "$APP_DIR/backend/requirements.txt" -q
-  cd "$APP_DIR/backend"
-  sudo -u "$APP_USER" -E "$APP_DIR/venv/bin/alembic" upgrade head
-  cd "$APP_DIR/frontend"
-  sudo -u "$APP_USER" npm install --silent
-  sudo -u "$APP_USER" npm run build
-  systemctl restart hetzner-vps-manager.service
-  sleep 2
-  curl -fsS http://127.0.0.1:8000/api/health && echo ""
-fi
+echo "==> Taking automatic pre-update backup..."
+bash "${APP_DIR}/scripts/backup.sh"
 
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+unzip -q "$NEW_ZIP" -d "$TMP_DIR"
+SRC_DIR="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+
+echo "==> Syncing code (preserving venv, node_modules and .env)..."
+rsync -a --exclude='venv' --exclude='node_modules' --exclude='.env' "$SRC_DIR/" "$APP_DIR/"
+chown -R hetznermgr:hetznermgr "$APP_DIR"
+chmod 750 "$APP_DIR/backend" "$APP_DIR/scripts"
+chmod 750 "$APP_DIR/scripts/"*.sh
+
+echo "==> Updating backend dependencies & running Alembic migrations..."
+sudo -u hetznermgr "${APP_DIR}/venv/bin/pip" install -r "${APP_DIR}/backend/requirements.txt" -q
+sudo -u hetznermgr bash -c '
+  set -euo pipefail
+  set -a; source /etc/hetzner-vps-panel/.env; set +a
+  cd /opt/hetzner-vps-panel/backend
+  /opt/hetzner-vps-panel/venv/bin/alembic upgrade head
+'
+
+echo "==> Rebuilding frontend..."
+sudo -u hetznermgr bash -c '
+  set -euo pipefail
+  cd /opt/hetzner-vps-panel/frontend
+  npm install --silent
+  npm run build
+'
+chmod -R a+rX "${APP_DIR}/frontend/dist"
+
+echo "==> Restarting backend service..."
+systemctl restart hetzner-vps-panel.service
+sleep 2
+curl -fsS http://127.0.0.1:8000/api/health && echo ""
 echo "==> Update completed safely."

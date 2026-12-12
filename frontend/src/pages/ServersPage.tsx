@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import { ArrowUpCircle, Eye, PlusCircle, RefreshCw, Search } from 'lucide-react';
 import { apiRequest } from '../services/api';
 import { HetznerAccount, ServerSummary } from '../types';
+import { useAuth } from '../hooks/useAuth';
 import { useSettings } from '../hooks/useSettings';
 import { useI18n } from '../i18n/useI18n';
-import { formatDate, formatEur, formatNumber } from '../utils/format';
+import { formatBytes, formatDate, formatEur, formatNumber } from '../utils/format';
 import { StatusBadge } from '../components/StatusBadge';
 
 export const ServersPage: React.FC = () => {
+  const { hasPermission } = useAuth();
   const { settings } = useSettings();
   const { t, lang, isRtl } = useI18n();
   const [servers, setServers] = useState<ServerSummary[]>([]);
@@ -73,10 +75,12 @@ export const ServersPage: React.FC = () => {
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             {t('common.refresh')}
           </button>
-          <Link to="/create-vps" className="btn-primary text-xs">
-            <PlusCircle className="w-4 h-4" />
-            {t('nav.createVps')}
-          </Link>
+          {hasPermission('servers.create') && (
+            <Link to="/create-vps" className="btn-primary text-xs">
+              <PlusCircle className="w-4 h-4" />
+              {t('nav.createVps')}
+            </Link>
+          )}
         </div>
       </div>
 
@@ -125,6 +129,8 @@ export const ServersPage: React.FC = () => {
           <option value="created:asc">{t('servers.sortOldest')}</option>
           <option value="monthly_cost:desc">{t('servers.sortExpensive')}</option>
           <option value="monthly_cost:asc">{t('servers.sortCheapest')}</option>
+          <option value="traffic:desc">{t('servers.sortTrafficHigh')}</option>
+          <option value="traffic:asc">{t('servers.sortTrafficLow')}</option>
           <option value="name:asc">{t('servers.sortName')}</option>
         </select>
       </div>
@@ -145,6 +151,7 @@ export const ServersPage: React.FC = () => {
                 <th className="text-start p-4">{t('servers.colPlan')}</th>
                 <th className="text-start p-4">{t('servers.colLocation')}</th>
                 <th className="text-start p-4">{t('servers.colIp')}</th>
+                <th className="text-start p-4">{t('servers.colTraffic')}</th>
                 <th className="text-start p-4">{t('servers.colMonthly')}</th>
                 <th className="text-start p-4">{t('servers.colCreated')}</th>
                 <th className="text-end p-4">{t('servers.colActions')}</th>
@@ -169,6 +176,32 @@ export const ServersPage: React.FC = () => {
                     <div className="ltr-tech text-slate-200">{s.ipv4 || '—'}</div>
                     {s.ipv6 && <div className="ltr-tech text-[10px] text-slate-500 truncate max-w-[150px]">{s.ipv6}</div>}
                   </td>
+                  <td className="p-4 min-w-[160px]">
+                    <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+                      <span className="ltr-tech text-slate-200 font-semibold">{formatBytes(s.outgoing_traffic, p)}</span>
+                      <span className="ltr-tech text-slate-400">/ {s.included_traffic > 0 ? formatBytes(s.included_traffic, p) : '∞'}</span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-navy-950 overflow-hidden mb-1">
+                      <div
+                        className={`h-full rounded-full ${
+                          s.traffic_usage_percent >= 90
+                            ? 'bg-rose-500'
+                            : s.traffic_usage_percent >= 70
+                            ? 'bg-amber-400'
+                            : 'bg-blue-500'
+                        }`}
+                        style={{ width: `${Math.min(100, s.traffic_usage_percent)}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span>{t('servers.trafficInLabel')} <span className="ltr-tech">{formatBytes(s.ingoing_traffic, p)}</span></span>
+                      {s.traffic_overage_bytes > 0 ? (
+                        <span className="text-rose-400 font-semibold">{t('servers.trafficOver')}</span>
+                      ) : (
+                        <span className="ltr-tech">{formatNumber(s.traffic_usage_percent, p, 1)}%</span>
+                      )}
+                    </div>
+                  </td>
                   <td className="p-4 ltr-tech text-emerald-400 font-semibold">
                     {formatEur(settings.show_gross_prices ? s.monthly_price_gross : s.monthly_price_net, p)}
                   </td>
@@ -179,16 +212,18 @@ export const ServersPage: React.FC = () => {
                         <Eye className="w-3.5 h-3.5" />
                         {t('servers.manage')}
                       </Link>
-                      <Link to={`/servers/${s.account_id}/${s.id}/upgrade`} className="btn-primary py-1.5 px-2.5 text-xs">
-                        <ArrowUpCircle className="w-3.5 h-3.5" />
-                        {t('servers.upgrade')}
-                      </Link>
+                      {hasPermission('servers.upgrade') && (
+                        <Link to={`/servers/${s.account_id}/${s.id}/upgrade`} className="btn-primary py-1.5 px-2.5 text-xs">
+                          <ArrowUpCircle className="w-3.5 h-3.5" />
+                          {t('servers.upgrade')}
+                        </Link>
+                      )}
                     </div>
                   </td>
                 </tr>
               ))}
               {!loading && servers.length === 0 && (
-                <tr><td colSpan={8} className="p-8 text-center text-slate-500">{t('servers.empty')}</td></tr>
+                <tr><td colSpan={9} className="p-8 text-center text-slate-500">{t('servers.empty')}</td></tr>
               )}
             </tbody>
           </table>

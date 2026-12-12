@@ -6,7 +6,7 @@ from app.core.database import get_db
 from app.models.admin import AdminUser
 from app.models.settings import AppSetting
 from app.schemas.resources import AppSettingsUpdate
-from app.security.deps import get_current_admin
+from app.security.deps import get_current_admin, require_permission
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
 
@@ -38,7 +38,7 @@ def get_app_settings(_admin: AdminUser = Depends(get_current_admin), db: Session
 
 
 @router.put("")
-def update_app_settings(payload: AppSettingsUpdate, _admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+def update_app_settings(payload: AppSettingsUpdate, _admin: AdminUser = Depends(require_permission('settings.manage')), db: Session = Depends(get_db)):
     updates = payload.model_dump(exclude_none=True)
     for k, v in updates.items():
         if k not in DEFAULTS:

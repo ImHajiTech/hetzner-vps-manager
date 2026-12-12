@@ -218,13 +218,31 @@ class HetznerCloudClient:
         return await self._request("DELETE", f"/servers/{server_id}")
 
     async def server_action(self, server_id: int, action_name: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        allowed = {"poweron", "poweroff", "reboot", "reset", "shutdown", "rebuild", "change_type", "enable_backup", "disable_backup"}
+        allowed = {"poweron", "poweroff", "reboot", "reset", "shutdown", "rebuild", "change_type", "enable_backup", "disable_backup", "reset_password"}
         if action_name not in allowed:
             raise HetznerAPIError(f"Unsupported server action: {action_name}", status_code=400, error_code="invalid_action")
         if self.dry_run:
             now = datetime.now(timezone.utc).isoformat()
             return {"dry_run": True, "action": {"id": 999997, "command": action_name, "status": "success", "progress": 100, "started": now, "finished": now}}
         return await self._request("POST", f"/servers/{server_id}/actions/{action_name}", json_body=payload or {})
+
+    async def reset_server_password(self, server_id: int) -> Dict[str, Any]:
+        """Official Hetzner Cloud reset_password endpoint: POST /v1/servers/{id}/actions/reset_password."""
+        if self.dry_run:
+            now = datetime.now(timezone.utc).isoformat()
+            return {
+                "dry_run": True,
+                "root_password": "DryRun-Mock-Root-Password-2026!",
+                "action": {
+                    "id": 999996,
+                    "command": "reset_password",
+                    "status": "success",
+                    "progress": 100,
+                    "started": now,
+                    "finished": now,
+                },
+            }
+        return await self._request("POST", f"/servers/{server_id}/actions/reset_password", json_body={})
 
     async def change_server_type(self, server_id: int, server_type: str, upgrade_disk: bool = False) -> Dict[str, Any]:
         return await self.server_action(server_id, "change_type", payload={"server_type": server_type, "upgrade_disk": bool(upgrade_disk)})
@@ -334,6 +352,12 @@ def normalize_server_summary(srv: Dict[str, Any], account_id: int, account_name:
     pricing = extract_location_price(st, loc)
     pub = srv.get("public_net") or {}
     img = srv.get("image") or {}
+    outgoing = int(srv.get("outgoing_traffic") or 0)
+    ingoing = int(srv.get("ingoing_traffic") or 0)
+    included = int(srv.get("included_traffic") or 0)
+    total_traffic = outgoing + ingoing
+    usage_pct = round((outgoing / included) * 100.0, 1) if included > 0 else 0.0
+    overage = max(0, outgoing - included) if included > 0 else 0
     return {
         "id": srv["id"],
         "account_id": account_id,
@@ -358,6 +382,12 @@ def normalize_server_summary(srv: Dict[str, Any], account_id: int, account_name:
         "hourly_price_gross": pricing["hourly_gross"],
         "monthly_price_gross": pricing["monthly_gross"],
         "currency": "EUR",
+        "outgoing_traffic": outgoing,
+        "ingoing_traffic": ingoing,
+        "included_traffic": included,
+        "total_traffic": total_traffic,
+        "traffic_usage_percent": usage_pct,
+        "traffic_overage_bytes": overage,
         "created": srv.get("created", ""),
         "labels": srv.get("labels") or {},
     }

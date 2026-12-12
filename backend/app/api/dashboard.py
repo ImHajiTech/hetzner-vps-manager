@@ -10,6 +10,7 @@ from app.models.audit import AuditLog
 from app.models.task import BackgroundTask
 from app.security.crypto import TokenEncryptor
 from app.security.deps import get_current_admin
+from app.security.permissions import admin_has_permission, get_allowed_account_ids
 from app.services.hetzner_client import HetznerAPIError, HetznerCloudClient, normalize_server_summary
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
@@ -25,10 +26,18 @@ async def _fetch_account_servers(account: HetznerAccount, raw_token: str) -> Dic
 
 
 @router.get("/summary")
-async def dashboard_summary(_admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
-    accounts = db.query(HetznerAccount).filter(HetznerAccount.is_enabled.is_(True)).all()
-    enc = TokenEncryptor()
+async def dashboard_summary(admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+    allowed_ids = get_allowed_account_ids(db, admin)
+    q = db.query(HetznerAccount).filter(HetznerAccount.is_enabled.is_(True))
+    if allowed_ids is not None:
+        if not allowed_ids:
+            accounts = []
+        else:
+            accounts = q.filter(HetznerAccount.id.in_(allowed_ids)).all()
+    else:
+        accounts = q.all()
 
+    enc = TokenEncryptor()
     coros = []
     errors: List[Dict[str, Any]] = []
     for acc in accounts:
@@ -55,6 +64,9 @@ async def dashboard_summary(_admin: AdminUser = Depends(get_current_admin), db: 
             "servers_count": len(srvs),
             "monthly_net": round(sum(s["monthly_price_net"] for s in srvs), 2),
             "monthly_gross": round(sum(s["monthly_price_gross"] for s in srvs), 2),
+            "outgoing_traffic": sum(s["outgoing_traffic"] for s in srvs),
+            "ingoing_traffic": sum(s["ingoing_traffic"] for s in srvs),
+            "included_traffic": sum(s["included_traffic"] for s in srvs),
             "currency": "EUR",
         })
 
@@ -65,13 +77,27 @@ async def dashboard_summary(_admin: AdminUser = Depends(get_current_admin), db: 
     dc_counts = Counter(s["datacenter"] or s["location"] or "unknown" for s in all_servers)
     loc_counts = Counter(s["location"] or "unknown" for s in all_servers)
 
-    creation_tasks = db.query(BackgroundTask).filter(BackgroundTask.task_type == "create_server").count()
-    active_creation_tasks = db.query(BackgroundTask).filter(BackgroundTask.task_type == "create_server", BackgroundTask.status.in_(["queued", "running"])).count()
-    upgrade_tasks = db.query(BackgroundTask).filter(BackgroundTask.task_type == "upgrade_server").count()
-    active_upgrade_tasks = db.query(BackgroundTask).filter(BackgroundTask.task_type == "upgrade_server", BackgroundTask.status.in_(["queued", "running"])).count()
+    task_q = db.query(BackgroundTask)
+    if allowed_ids is not None:
+        task_q = task_q.filter(BackgroundTask.account_id.in_(allowed_ids)) if allowed_ids else task_q.filter(False)
 
-    recent_logs = db.query(AuditLog).order_by(AuditLog.timestamp.desc()).limit(10).all()
-    recent_tasks = db.query(BackgroundTask).order_by(BackgroundTask.created_at.desc()).limit(8).all()
+    creation_tasks = task_q.filter(BackgroundTask.task_type == "create_server").count()
+    active_creation_tasks = task_q.filter(BackgroundTask.task_type == "create_server", BackgroundTask.status.in_(["queued", "running"])).count()
+    upgrade_tasks = task_q.filter(BackgroundTask.task_type == "upgrade_server").count()
+    active_upgrade_tasks = task_q.filter(BackgroundTask.task_type == "upgrade_server", BackgroundTask.status.in_(["queued", "running"])).count()
+
+    if admin_has_permission(admin, "audit.view"):
+        log_q = db.query(AuditLog)
+        if allowed_ids is not None:
+            if allowed_ids:
+                log_q = log_q.filter((AuditLog.account_id.in_(allowed_ids)) | (AuditLog.admin_id == admin.id))
+            else:
+                log_q = log_q.filter(AuditLog.admin_id == admin.id)
+        recent_logs = log_q.order_by(AuditLog.timestamp.desc()).limit(10).all()
+    else:
+        recent_logs = db.query(AuditLog).filter(AuditLog.admin_id == admin.id).order_by(AuditLog.timestamp.desc()).limit(10).all()
+
+    recent_tasks = task_q.order_by(BackgroundTask.created_at.desc()).limit(8).all()
 
     return {
         "accounts_count": len(accounts),
@@ -81,6 +107,10 @@ async def dashboard_summary(_admin: AdminUser = Depends(get_current_admin), db: 
         "other_status_servers": len(all_servers) - running - stopped,
         "total_ipv4": ipv4_count,
         "total_ipv6": ipv6_count,
+        "total_outgoing_traffic": sum(s["outgoing_traffic"] for s in all_servers),
+        "total_ingoing_traffic": sum(s["ingoing_traffic"] for s in all_servers),
+        "total_included_traffic": sum(s["included_traffic"] for s in all_servers),
+        "total_traffic": sum(s["total_traffic"] for s in all_servers),
         "total_monthly_net": round(sum(s["monthly_price_net"] for s in all_servers), 2),
         "total_monthly_gross": round(sum(s["monthly_price_gross"] for s in all_servers), 2),
         "currency": "EUR",

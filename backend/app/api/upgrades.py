@@ -6,7 +6,7 @@ from app.core.database import get_db
 from app.models.admin import AdminUser
 from app.models.task import IdempotencyRecord
 from app.schemas.upgrade import ExecuteUpgradeRequest, UpgradePreviewResponse
-from app.security.deps import get_client_ip, get_current_admin
+from app.security.deps import get_client_ip, require_permission
 from app.services.account_client_factory import get_account_and_client
 from app.services.hetzner_client import HetznerAPIError
 from app.services.upgrade_service import evaluate_upgrade_compatibility
@@ -16,8 +16,13 @@ router = APIRouter(prefix="/upgrades", tags=["Server Upgrades"])
 
 
 @router.get("/{account_id}/{server_id}/preview", response_model=UpgradePreviewResponse)
-async def preview_upgrade(account_id: int, server_id: int, _admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
-    acc, client = get_account_and_client(db, account_id)
+async def preview_upgrade(
+    account_id: int,
+    server_id: int,
+    admin: AdminUser = Depends(require_permission("servers.upgrade")),
+    db: Session = Depends(get_db),
+):
+    acc, client = get_account_and_client(db, account_id, admin=admin)
     try:
         server, server_types = await asyncio.gather(client.get_server(server_id), client.list_server_types())
     except HetznerAPIError as exc:
@@ -38,7 +43,7 @@ async def execute_upgrade(
     payload: ExecuteUpgradeRequest,
     request: Request,
     idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
-    admin: AdminUser = Depends(get_current_admin),
+    admin: AdminUser = Depends(require_permission("servers.upgrade")),
     db: Session = Depends(get_db),
 ):
     if not payload.confirm_upgrade:
@@ -49,7 +54,7 @@ async def execute_upgrade(
         if existing:
             return existing.response_body
 
-    acc, client = get_account_and_client(db, account_id)
+    acc, client = get_account_and_client(db, account_id, admin=admin)
     try:
         server, server_types = await asyncio.gather(client.get_server(server_id), client.list_server_types())
     except HetznerAPIError as exc:
