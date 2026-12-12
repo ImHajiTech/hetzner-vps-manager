@@ -2,11 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { apiRequest } from '../services/api';
 import { BackgroundTaskItem } from '../types';
+import { useI18n } from '../i18n/useI18n';
 
 export const TaskProgressBanner: React.FC<{
   taskId: string;
   onComplete?: (task: BackgroundTaskItem) => void;
 }> = ({ taskId, onComplete }) => {
+  const { t } = useI18n();
   const [task, setTask] = useState<BackgroundTaskItem | null>(null);
 
   useEffect(() => {
@@ -35,7 +37,7 @@ export const TaskProgressBanner: React.FC<{
     return (
       <div className="card p-4 border-blue-500/30 flex items-center gap-3 text-sm text-blue-300">
         <Loader2 className="w-5 h-5 animate-spin" />
-        در حال دریافت وضعیت عملیات از سرور...
+        {t('common.pollingTask')}
       </div>
     );
   }

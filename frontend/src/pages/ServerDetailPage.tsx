@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowUpCircle, Edit3, Power, RefreshCw, RotateCcw, Shield, Trash2, AlertTriangle, HardDrive,
+  ArrowUpCircle, Edit3, Power, RefreshCw, RotateCcw, Trash2, AlertTriangle, HardDrive,
 } from 'lucide-react';
 import { apiRequest } from '../services/api';
 import { useSettings } from '../hooks/useSettings';
+import { useI18n } from '../i18n/useI18n';
 import { formatDate, formatEur } from '../utils/format';
 import { StatusBadge } from '../components/StatusBadge';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -13,6 +14,7 @@ export const ServerDetailPage: React.FC = () => {
   const { accountId, serverId } = useParams();
   const navigate = useNavigate();
   const { settings } = useSettings();
+  const { t, lang } = useI18n();
   const [detail, setDetail] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
@@ -54,7 +56,7 @@ export const ServerDetailPage: React.FC = () => {
         method: 'POST',
         body: { confirm_destructive: confirmDestructive },
       });
-      setMessage(`عملیات ${actionName} با موفقیت تکمیل شد.`);
+      setMessage(t('detail.actionOk', { action: actionName }));
       await load();
     } catch (e: any) {
       setError(e.message);
@@ -70,7 +72,7 @@ export const ServerDetailPage: React.FC = () => {
     try {
       await apiRequest(`/servers/${accountId}/${serverId}/name`, { method: 'PUT', body: { name: newName.trim() } });
       setRenameOpen(false);
-      setMessage('نام سرور با موفقیت تغییر کرد.');
+      setMessage(t('detail.renamedOk'));
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -100,7 +102,7 @@ export const ServerDetailPage: React.FC = () => {
       });
       setRebuildOpen(false);
       setRebuildConfirm('');
-      setMessage('سیستم‌عامل سرور با موفقیت مجدداً نصب شد.');
+      setMessage(t('detail.rebuiltOk'));
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -109,12 +111,12 @@ export const ServerDetailPage: React.FC = () => {
     }
   };
 
-  if (loading && !detail) return <div className="text-sm text-slate-400 py-12 text-center">در حال دریافت اطلاعات سرور...</div>;
-  if (!detail) return <div className="card p-6 text-rose-300 text-sm">{error || 'سرور یافت نشد.'}</div>;
+  if (loading && !detail) return <div className="text-sm text-slate-400 py-12 text-center">{t('detail.loading')}</div>;
+  if (!detail) return <div className="card p-6 text-rose-300 text-sm">{error || t('detail.notFound')}</div>;
 
   const s = detail.summary;
-  const p = settings.use_persian_digits;
-  const j = settings.use_jalali_dates;
+  const p = lang === 'fa' && settings.use_persian_digits;
+  const j = lang === 'fa' && settings.use_jalali_dates;
 
   return (
     <div className="space-y-6">
@@ -124,12 +126,12 @@ export const ServerDetailPage: React.FC = () => {
             <h1 className="text-2xl font-bold text-white ltr-tech">{s.name}</h1>
             <StatusBadge status={s.status} />
           </div>
-          <p className="text-xs text-slate-400 mt-1">حساب: {s.account_name} · شناسه: <span className="ltr-tech">#{s.id}</span> · دیتاسنتر: <span className="ltr-tech">{s.datacenter}</span></p>
+          <p className="text-xs text-slate-400 mt-1">{t('detail.meta', { account: s.account_name, id: s.id, dc: s.datacenter })}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button onClick={load} className="btn-secondary text-xs"><RefreshCw className="w-4 h-4" />بروزرسانی</button>
+          <button onClick={load} className="btn-secondary text-xs"><RefreshCw className="w-4 h-4" />{t('common.refresh')}</button>
           <Link to={`/servers/${accountId}/${serverId}/upgrade`} className="btn-primary text-xs">
-            <ArrowUpCircle className="w-4 h-4" />ارتقای پلن سرور
+            <ArrowUpCircle className="w-4 h-4" />{t('detail.upgradeBtn')}
           </Link>
         </div>
       </div>
@@ -137,82 +139,80 @@ export const ServerDetailPage: React.FC = () => {
       {message && <div className="card p-3.5 border-emerald-500/40 bg-emerald-950/20 text-xs text-emerald-300">{message}</div>}
       {error && <div className="card p-3.5 border-rose-500/40 bg-rose-950/20 text-xs text-rose-300">{error}</div>}
 
-      {/* Specs & Pricing */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="card p-5 space-y-2 text-xs">
-          <div className="text-slate-400 font-semibold mb-2">مشخصات سخت‌افزاری</div>
-          <div className="flex justify-between"><span className="text-slate-400">پلن:</span><span className="ltr-tech text-white font-bold uppercase">{s.server_type}</span></div>
-          <div className="flex justify-between"><span className="text-slate-400">پردازنده / معماری:</span><span className="ltr-tech text-slate-200">{s.cores} vCPU ({s.architecture})</span></div>
-          <div className="flex justify-between"><span className="text-slate-400">حافظه RAM:</span><span className="ltr-tech text-slate-200">{s.memory_gb} GB</span></div>
-          <div className="flex justify-between"><span className="text-slate-400">دیسک اصلی:</span><span className="ltr-tech text-slate-200">{s.disk_gb} GB</span></div>
-          <div className="flex justify-between"><span className="text-slate-400">سیستم‌عامل:</span><span className="ltr-tech text-slate-200">{s.image_description || s.image_name || '—'}</span></div>
+          <div className="text-slate-400 font-semibold mb-2">{t('detail.hardware')}</div>
+          <div className="flex justify-between"><span className="text-slate-400">{t('detail.plan')}</span><span className="ltr-tech text-white font-bold uppercase">{s.server_type}</span></div>
+          <div className="flex justify-between"><span className="text-slate-400">{t('detail.cpuArch')}</span><span className="ltr-tech text-slate-200">{s.cores} vCPU ({s.architecture})</span></div>
+          <div className="flex justify-between"><span className="text-slate-400">{t('detail.ram')}</span><span className="ltr-tech text-slate-200">{s.memory_gb} GB</span></div>
+          <div className="flex justify-between"><span className="text-slate-400">{t('detail.disk')}</span><span className="ltr-tech text-slate-200">{s.disk_gb} GB</span></div>
+          <div className="flex justify-between"><span className="text-slate-400">{t('detail.os')}</span><span className="ltr-tech text-slate-200">{s.image_description || s.image_name || '—'}</span></div>
         </div>
 
         <div className="card p-5 space-y-2 text-xs">
-          <div className="text-slate-400 font-semibold mb-2">شبکه و آدرس‌های IP</div>
-          <div className="flex justify-between"><span className="text-slate-400">IPv4 عمومی:</span><span className="ltr-tech text-blue-300 font-semibold">{s.ipv4 || 'غیرفعال'}</span></div>
-          <div className="flex justify-between"><span className="text-slate-400">IPv6:</span><span className="ltr-tech text-slate-200">{s.ipv6 || 'غیرفعال'}</span></div>
-          <div className="flex justify-between"><span className="text-slate-400">بکاپ خودکار:</span><span>{s.backup_window ? `فعال (${s.backup_window})` : 'غیرفعال'}</span></div>
-          <div className="flex justify-between"><span className="text-slate-400">تاریخ ایجاد:</span><span>{formatDate(s.created, j, p)}</span></div>
+          <div className="text-slate-400 font-semibold mb-2">{t('detail.networkIps')}</div>
+          <div className="flex justify-between"><span className="text-slate-400">{t('create.publicIpv4')}:</span><span className="ltr-tech text-blue-300 font-semibold">{s.ipv4 || t('common.disabled')}</span></div>
+          <div className="flex justify-between"><span className="text-slate-400">{t('create.ipv6')}:</span><span className="ltr-tech text-slate-200">{s.ipv6 || t('common.disabled')}</span></div>
+          <div className="flex justify-between"><span className="text-slate-400">{t('detail.backups')}</span><span>{s.backup_window ? `${t('common.enabled')} (${s.backup_window})` : t('common.disabled')}</span></div>
+          <div className="flex justify-between"><span className="text-slate-400">{t('detail.createdAt')}</span><span>{formatDate(s.created, j, p, lang)}</span></div>
         </div>
 
         <div className="card p-5 space-y-2 text-xs">
-          <div className="text-slate-400 font-semibold mb-2">هزینه برآوردی (API هتزنر)</div>
-          <div className="flex justify-between"><span className="text-slate-400">ساعتی (خالص / کل):</span><span className="ltr-tech text-slate-200">{formatEur(s.hourly_price_net, p, 4)} / {formatEur(s.hourly_price_gross, p, 4)}</span></div>
-          <div className="flex justify-between"><span className="text-slate-400">ماهانه (خالص):</span><span className="ltr-tech text-emerald-400 font-bold">{formatEur(s.monthly_price_net, p)}</span></div>
-          <div className="flex justify-between"><span className="text-slate-400">ماهانه (با مالیات):</span><span className="ltr-tech text-slate-200">{formatEur(s.monthly_price_gross, p)}</span></div>
-          <p className="text-[11px] text-slate-500 pt-2">قیمت‌ها برآورد لحظه‌ای API هستند و ممکن است با فاکتور نهایی تفاوت داشته باشند.</p>
+          <div className="text-slate-400 font-semibold mb-2">{t('detail.pricingTitle')}</div>
+          <div className="flex justify-between"><span className="text-slate-400">{t('detail.hourly')}</span><span className="ltr-tech text-slate-200">{formatEur(s.hourly_price_net, p, 4)} / {formatEur(s.hourly_price_gross, p, 4)}</span></div>
+          <div className="flex justify-between"><span className="text-slate-400">{t('detail.monthlyNet')}</span><span className="ltr-tech text-emerald-400 font-bold">{formatEur(s.monthly_price_net, p)}</span></div>
+          <div className="flex justify-between"><span className="text-slate-400">{t('detail.monthlyGross')}</span><span className="ltr-tech text-slate-200">{formatEur(s.monthly_price_gross, p)}</span></div>
+          <p className="text-[11px] text-slate-500 pt-2">{t('detail.priceDisclaimer')}</p>
         </div>
       </div>
 
-      {/* Power & Management Controls */}
       <div className="card p-5 space-y-4">
-        <h2 className="text-sm font-semibold text-white">کنترل و مدیریت سرور</h2>
+        <h2 className="text-sm font-semibold text-white">{t('detail.controlsTitle')}</h2>
         <div className="flex flex-wrap gap-2.5">
           <button disabled={actionLoading || s.status === 'running'} onClick={() => runAction('poweron')} className="btn-secondary text-xs text-emerald-400">
-            <Power className="w-4 h-4" />روشن کردن (Power On)
+            <Power className="w-4 h-4" />{t('detail.powerOn')}
           </button>
           <button disabled={actionLoading || s.status === 'off'} onClick={() => runAction('shutdown')} className="btn-secondary text-xs">
-            خاموش کردن نرم (Shutdown)
+            {t('detail.shutdown')}
           </button>
           <button
             disabled={actionLoading || s.status === 'off'}
-            onClick={() => setConfirmModal({ open: true, title: 'خاموش کردن اجباری (Power Off)', desc: 'قطع فوری برق سرور ممکن است باعث از دست رفتن داده‌های ذخیره نشده در حافظه شود.', danger: true, action: () => runAction('poweroff', true) })}
+            onClick={() => setConfirmModal({ open: true, title: t('detail.powerOffTitle'), desc: t('detail.powerOffDesc'), danger: true, action: () => runAction('poweroff', true) })}
             className="btn-secondary text-xs text-amber-400"
           >
-            قطع برق (Power Off)
+            {t('detail.powerOff')}
           </button>
           <button disabled={actionLoading} onClick={() => runAction('reboot')} className="btn-secondary text-xs">
-            <RotateCcw className="w-4 h-4" />ریبوت نرم (Reboot)
+            <RotateCcw className="w-4 h-4" />{t('detail.reboot')}
           </button>
           <button
             disabled={actionLoading}
-            onClick={() => setConfirmModal({ open: true, title: 'هشدار جدی: ریست سخت‌افزاری (Hard Reset)', desc: 'ریست سخت‌افزاری مانند کشیدن کابل برق سرور است و می‌تواند به فایل‌سیستم آسیب بزند. آیا مطمئن هستید؟', danger: true, action: () => runAction('reset', true) })}
+            onClick={() => setConfirmModal({ open: true, title: t('detail.resetTitle'), desc: t('detail.resetDesc'), danger: true, action: () => runAction('reset', true) })}
             className="btn-secondary text-xs text-rose-400 border-rose-500/30"
           >
-            <AlertTriangle className="w-4 h-4" />ریست سخت (Reset)
+            <AlertTriangle className="w-4 h-4" />{t('detail.reset')}
           </button>
           <button disabled={actionLoading} onClick={() => setRenameOpen(true)} className="btn-secondary text-xs">
-            <Edit3 className="w-4 h-4" />تغییر نام
+            <Edit3 className="w-4 h-4" />{t('detail.rename')}
           </button>
           <button
             disabled={actionLoading}
             onClick={() => s.backup_window
-              ? setConfirmModal({ open: true, title: 'غیرفعال کردن بکاپ', desc: 'غیرفعال کردن بکاپ ممکن است نسخه‌های پشتیبان قبلی را حذف کند.', danger: true, action: () => runAction('disable_backup', true) })
+              ? setConfirmModal({ open: true, title: t('detail.disableBackupTitle'), desc: t('detail.disableBackupDesc'), danger: true, action: () => runAction('disable_backup', true) })
               : runAction('enable_backup')}
             className="btn-secondary text-xs"
           >
-            <HardDrive className="w-4 h-4" />{s.backup_window ? 'غیرفعال‌سازی بکاپ' : 'فعال‌سازی بکاپ'}
+            <HardDrive className="w-4 h-4" />{s.backup_window ? t('detail.disableBackup') : t('detail.enableBackup')}
           </button>
           <button disabled={actionLoading} onClick={openRebuild} className="btn-secondary text-xs text-amber-300">
-            نصب مجدد OS (Rebuild)
+            {t('detail.rebuild')}
           </button>
           <button
             disabled={actionLoading}
             onClick={() => setConfirmModal({
               open: true,
-              title: 'حذف دائمی سرور از هتزنر',
-              desc: 'این عملیات غیرقابل بازگشت است و تمامی داده‌های سرور و دیسک اصلی برای همیشه حذف خواهند شد.',
+              title: t('detail.deleteTitle'),
+              desc: t('detail.deleteDesc'),
               danger: true,
               requireExact: s.name,
               action: async () => {
@@ -230,24 +230,23 @@ export const ServerDetailPage: React.FC = () => {
             })}
             className="btn-danger text-xs"
           >
-            <Trash2 className="w-4 h-4" />حذف سرور
+            <Trash2 className="w-4 h-4" />{t('detail.delete')}
           </button>
         </div>
       </div>
 
-      {/* Actions History */}
       <div className="card p-5">
-        <h2 className="text-sm font-semibold text-white mb-4">تاریخچه عملیات‌های Hetzner Action</h2>
+        <h2 className="text-sm font-semibold text-white mb-4">{t('detail.actionsHistory')}</h2>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="text-slate-400 border-b border-slate-800">
-                <th className="text-right pb-2">شناسه</th>
-                <th className="text-right pb-2">دستور</th>
-                <th className="text-right pb-2">وضعیت</th>
-                <th className="text-right pb-2">پیشرفت</th>
-                <th className="text-right pb-2">شروع</th>
-                <th className="text-right pb-2">پایان</th>
+                <th className="text-start pb-2">{t('detail.colId')}</th>
+                <th className="text-start pb-2">{t('detail.colCommand')}</th>
+                <th className="text-start pb-2">{t('servers.colStatus')}</th>
+                <th className="text-start pb-2">{t('detail.colProgress')}</th>
+                <th className="text-start pb-2">{t('detail.colStarted')}</th>
+                <th className="text-start pb-2">{t('detail.colFinished')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
@@ -257,8 +256,8 @@ export const ServerDetailPage: React.FC = () => {
                   <td className="py-2.5 ltr-tech text-blue-300">{a.command}</td>
                   <td className="py-2.5"><StatusBadge status={a.status} /></td>
                   <td className="py-2.5 ltr-tech">{a.progress}%</td>
-                  <td className="py-2.5 text-slate-400">{formatDate(a.started, j, p)}</td>
-                  <td className="py-2.5 text-slate-400">{formatDate(a.finished, j, p)}</td>
+                  <td className="py-2.5 text-slate-400">{formatDate(a.started, j, p, lang)}</td>
+                  <td className="py-2.5 text-slate-400">{formatDate(a.finished, j, p, lang)}</td>
                 </tr>
               ))}
             </tbody>
@@ -282,11 +281,11 @@ export const ServerDetailPage: React.FC = () => {
       {renameOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <form onSubmit={handleRename} className="card w-full max-w-md p-6 space-y-4">
-            <h3 className="text-base font-semibold text-white">تغییر نام سرور</h3>
+            <h3 className="text-base font-semibold text-white">{t('detail.renameTitle')}</h3>
             <input value={newName} onChange={(e) => setNewName(e.target.value)} className="input-field ltr-tech" required />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setRenameOpen(false)} className="btn-secondary">انصراف</button>
-              <button type="submit" disabled={actionLoading} className="btn-primary">ذخیره نام جدید</button>
+              <button type="button" onClick={() => setRenameOpen(false)} className="btn-secondary">{t('common.cancel')}</button>
+              <button type="submit" disabled={actionLoading} className="btn-primary">{t('detail.saveNewName')}</button>
             </div>
           </form>
         </div>
@@ -295,18 +294,18 @@ export const ServerDetailPage: React.FC = () => {
       {rebuildOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <form onSubmit={handleRebuild} className="card w-full max-w-md p-6 space-y-4">
-            <h3 className="text-base font-semibold text-amber-300">نصب مجدد سیستم‌عامل (Rebuild)</h3>
-            <p className="text-xs text-slate-300">تمام اطلاعات دیسک اصلی پاک شده و سیستم‌عامل انتخاب‌شده مجدداً نصب خواهد شد.</p>
+            <h3 className="text-base font-semibold text-amber-300">{t('detail.rebuildTitle')}</h3>
+            <p className="text-xs text-slate-300">{t('detail.rebuildDesc')}</p>
             <select value={rebuildImage} onChange={(e) => setRebuildImage(e.target.value)} className="input-field ltr-tech">
               {images.map((img: any) => <option key={img.id} value={img.name || String(img.id)}>{img.description}</option>)}
             </select>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">برای تایید نام سرور (<span className="ltr-tech text-rose-300">{s.name}</span>) را بنویسید:</label>
+              <label className="block text-xs text-slate-400 mb-1">{t('detail.rebuildTypeName', { name: s.name })}</label>
               <input value={rebuildConfirm} onChange={(e) => setRebuildConfirm(e.target.value)} className="input-field ltr-tech" required />
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setRebuildOpen(false)} className="btn-secondary">انصراف</button>
-              <button type="submit" disabled={actionLoading || rebuildConfirm.trim() !== s.name} className="btn-danger">اجرای Rebuild</button>
+              <button type="button" onClick={() => setRebuildOpen(false)} className="btn-secondary">{t('common.cancel')}</button>
+              <button type="submit" disabled={actionLoading || rebuildConfirm.trim() !== s.name} className="btn-danger">{t('detail.runRebuild')}</button>
             </div>
           </form>
         </div>

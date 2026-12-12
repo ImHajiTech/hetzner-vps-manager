@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
+import { useI18n } from '../i18n/useI18n';
 
 interface ConfirmModalProps {
   open: boolean;
@@ -17,13 +18,14 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   open,
   title,
   description,
-  confirmLabel = 'تایید و اجرا',
+  confirmLabel,
   danger = false,
   requireExactText,
   loading = false,
   onConfirm,
   onCancel,
 }) => {
+  const { t } = useI18n();
   const [typed, setTyped] = useState('');
 
   if (!open) return null;
@@ -50,7 +52,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         {requireExactText && (
           <div className="mb-5">
             <label className="block text-xs text-slate-400 mb-2">
-              برای تایید، عبارت <span className="ltr-tech text-rose-300 font-semibold px-1.5 py-0.5 rounded bg-rose-500/10">{requireExactText}</span> را دقیقاً تایپ کنید:
+              {t('common.typeToConfirm')}{' '}
+              <span className="ltr-tech text-rose-300 font-semibold px-1.5 py-0.5 rounded bg-rose-500/10">{requireExactText}</span>
             </label>
             <input
               type="text"
@@ -65,7 +68,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
 
         <div className="flex items-center justify-end gap-3">
           <button type="button" onClick={onCancel} className="btn-secondary" disabled={loading}>
-            انصراف
+            {t('common.cancel')}
           </button>
           <button
             type="button"
@@ -76,7 +79,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             disabled={!canConfirm || loading}
             className={danger ? 'btn-danger' : 'btn-primary'}
           >
-            {loading ? 'در حال اجرا...' : confirmLabel}
+            {loading ? t('common.executing') : (confirmLabel || t('common.confirm'))}
           </button>
         </div>
       </div>

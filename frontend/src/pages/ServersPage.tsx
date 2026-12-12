@@ -4,11 +4,13 @@ import { ArrowUpCircle, Eye, PlusCircle, RefreshCw, Search } from 'lucide-react'
 import { apiRequest } from '../services/api';
 import { HetznerAccount, ServerSummary } from '../types';
 import { useSettings } from '../hooks/useSettings';
+import { useI18n } from '../i18n/useI18n';
 import { formatDate, formatEur, formatNumber } from '../utils/format';
 import { StatusBadge } from '../components/StatusBadge';
 
 export const ServersPage: React.FC = () => {
   const { settings } = useSettings();
+  const { t, lang, isRtl } = useI18n();
   const [servers, setServers] = useState<ServerSummary[]>([]);
   const [accounts, setAccounts] = useState<HetznerAccount[]>([]);
   const [total, setTotal] = useState(0);
@@ -56,43 +58,42 @@ export const ServersPage: React.FC = () => {
     loadServers();
   }, [page, accountId, statusFilter, sortBy, sortDir]);
 
-  const p = settings.use_persian_digits;
-  const j = settings.use_jalali_dates;
+  const p = lang === 'fa' && settings.use_persian_digits;
+  const j = lang === 'fa' && settings.use_jalali_dates;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">مدیریت سرورها (VPS)</h1>
-          <p className="text-xs text-slate-400 mt-1">مجموع {formatNumber(total, p)} سرور یافت شده در حساب‌های متصل</p>
+          <h1 className="text-2xl font-bold text-white">{t('servers.title')}</h1>
+          <p className="text-xs text-slate-400 mt-1">{t('servers.foundCount', { count: formatNumber(total, p) })}</p>
         </div>
         <div className="flex items-center gap-2">
           <button onClick={loadServers} className="btn-secondary text-xs">
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            بروزرسانی
+            {t('common.refresh')}
           </button>
           <Link to="/create-vps" className="btn-primary text-xs">
             <PlusCircle className="w-4 h-4" />
-            ایجاد سرور جدید
+            {t('nav.createVps')}
           </Link>
         </div>
       </div>
 
-      {/* Filters */}
       <div className="card p-4 grid grid-cols-1 md:grid-cols-6 gap-3">
         <div className="md:col-span-2 relative">
-          <Search className="w-4 h-4 text-slate-500 absolute right-3 top-3" />
+          <Search className={`w-4 h-4 text-slate-500 absolute top-3 ${isRtl ? 'right-3' : 'left-3'}`} />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && (setPage(1), loadServers())}
-            placeholder="جستجو بر اساس نام یا IP..."
-            className="input-field pr-9"
+            placeholder={t('servers.searchPlaceholder')}
+            className={`input-field ${isRtl ? 'pr-9' : 'pl-9'}`}
           />
         </div>
         <select value={accountId} onChange={(e) => { setAccountId(e.target.value); setPage(1); }} className="input-field">
-          <option value="">همه حساب‌ها</option>
+          <option value="">{t('servers.allAccounts')}</option>
           {accounts.map((a) => (
             <option key={a.id} value={a.id}>{a.name}</option>
           ))}
@@ -102,13 +103,13 @@ export const ServersPage: React.FC = () => {
           value={location}
           onChange={(e) => setLocation(e.target.value)}
           onBlur={() => { setPage(1); loadServers(); }}
-          placeholder="لوکیشن (مثلاً nbg1)"
+          placeholder={t('servers.locationPlaceholder')}
           className="input-field ltr-tech"
         />
         <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="input-field">
-          <option value="">همه وضعیت‌ها</option>
-          <option value="running">فعال (Running)</option>
-          <option value="off">خاموش (Off)</option>
+          <option value="">{t('servers.allStatuses')}</option>
+          <option value="running">{t('servers.statusRunning')}</option>
+          <option value="off">{t('servers.statusOff')}</option>
         </select>
         <select
           value={`${sortBy}:${sortDir}`}
@@ -120,34 +121,33 @@ export const ServersPage: React.FC = () => {
           }}
           className="input-field"
         >
-          <option value="created:desc">جدیدترین</option>
-          <option value="created:asc">قدیمی‌ترین</option>
-          <option value="monthly_cost:desc">گران‌ترین</option>
-          <option value="monthly_cost:asc">ارزان‌ترین</option>
-          <option value="name:asc">نام (A-Z)</option>
+          <option value="created:desc">{t('servers.sortNewest')}</option>
+          <option value="created:asc">{t('servers.sortOldest')}</option>
+          <option value="monthly_cost:desc">{t('servers.sortExpensive')}</option>
+          <option value="monthly_cost:asc">{t('servers.sortCheapest')}</option>
+          <option value="name:asc">{t('servers.sortName')}</option>
         </select>
       </div>
 
       {errors.length > 0 && (
         <div className="card p-3 border-amber-500/30 text-xs text-amber-300 space-y-1">
-          {errors.map((e, i) => <div key={i}>خطای حساب {e.account_name}: {e.message}</div>)}
+          {errors.map((e, i) => <div key={i}>{t('dash.accountError', { name: e.account_name, message: e.message })}</div>)}
         </div>
       )}
 
-      {/* Table */}
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-navy-800/70 text-slate-400">
               <tr>
-                <th className="text-right p-4">نام سرور / حساب</th>
-                <th className="text-right p-4">وضعیت</th>
-                <th className="text-right p-4">پلن و سخت‌افزار</th>
-                <th className="text-right p-4">لوکیشن</th>
-                <th className="text-right p-4">آدرس IP</th>
-                <th className="text-right p-4">برآورد ماهانه</th>
-                <th className="text-right p-4">تاریخ ایجاد</th>
-                <th className="text-left p-4">عملیات</th>
+                <th className="text-start p-4">{t('servers.colName')}</th>
+                <th className="text-start p-4">{t('servers.colStatus')}</th>
+                <th className="text-start p-4">{t('servers.colPlan')}</th>
+                <th className="text-start p-4">{t('servers.colLocation')}</th>
+                <th className="text-start p-4">{t('servers.colIp')}</th>
+                <th className="text-start p-4">{t('servers.colMonthly')}</th>
+                <th className="text-start p-4">{t('servers.colCreated')}</th>
+                <th className="text-end p-4">{t('servers.colActions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
@@ -172,35 +172,34 @@ export const ServersPage: React.FC = () => {
                   <td className="p-4 ltr-tech text-emerald-400 font-semibold">
                     {formatEur(settings.show_gross_prices ? s.monthly_price_gross : s.monthly_price_net, p)}
                   </td>
-                  <td className="p-4 text-slate-400">{formatDate(s.created, j, p)}</td>
-                  <td className="p-4 text-left">
+                  <td className="p-4 text-slate-400">{formatDate(s.created, j, p, lang)}</td>
+                  <td className="p-4 text-end">
                     <div className="inline-flex items-center gap-2">
                       <Link to={`/servers/${s.account_id}/${s.id}`} className="btn-secondary py-1.5 px-2.5 text-xs">
                         <Eye className="w-3.5 h-3.5" />
-                        مدیریت
+                        {t('servers.manage')}
                       </Link>
                       <Link to={`/servers/${s.account_id}/${s.id}/upgrade`} className="btn-primary py-1.5 px-2.5 text-xs">
                         <ArrowUpCircle className="w-3.5 h-3.5" />
-                        ارتقا
+                        {t('servers.upgrade')}
                       </Link>
                     </div>
                   </td>
                 </tr>
               ))}
               {!loading && servers.length === 0 && (
-                <tr><td colSpan={8} className="p-8 text-center text-slate-500">هیچ سروری با این فیلترها یافت نشد.</td></tr>
+                <tr><td colSpan={8} className="p-8 text-center text-slate-500">{t('servers.empty')}</td></tr>
               )}
             </tbody>
           </table>
         </div>
 
-        {/* Pagination */}
         {totalPages > 1 && (
           <div className="p-4 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
-            <span>صفحه {formatNumber(page, p)} از {formatNumber(totalPages, p)}</span>
+            <span>{t('common.pageOf', { page: formatNumber(page, p), total: formatNumber(totalPages, p) })}</span>
             <div className="flex gap-2">
-              <button disabled={page <= 1} onClick={() => setPage((x) => x - 1)} className="btn-secondary py-1.5 px-3 text-xs">قبلی</button>
-              <button disabled={page >= totalPages} onClick={() => setPage((x) => x + 1)} className="btn-secondary py-1.5 px-3 text-xs">بعدی</button>
+              <button disabled={page <= 1} onClick={() => setPage((x) => x - 1)} className="btn-secondary py-1.5 px-3 text-xs">{t('common.prev')}</button>
+              <button disabled={page >= totalPages} onClick={() => setPage((x) => x + 1)} className="btn-secondary py-1.5 px-3 text-xs">{t('common.next')}</button>
             </div>
           </div>
         )}

@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, Integer, JSON, String, Text
+from sqlalchemy import BigInteger, DateTime, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
@@ -19,9 +19,9 @@ class BackgroundTask(Base):
 
     account_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     account_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
-    server_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    server_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     server_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    hetzner_action_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hetzner_action_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     admin_username: Mapped[str] = mapped_column(String(64), nullable=False)
     payload_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)

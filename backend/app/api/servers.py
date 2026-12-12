@@ -40,21 +40,20 @@ async def get_creation_catalog(account_id: int, _admin: AdminUser = Depends(get_
     except HetznerAPIError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
-    # Filter out deprecated server types and enrich with grouped categories
+    # Expose ALL server types from Hetzner API (never hide or pre-block plans by deprecation/availability)
     active_types = []
     for st in server_types:
-        if st.get("deprecated") is True:
-            continue
         prices_by_loc = {p["location"]: extract_location_price(st, p["location"]) for p in (st.get("prices") or []) if p.get("location")}
         min_monthly = min((p["monthly_net"] for p in prices_by_loc.values()), default=0.0)
         cpu_type = st.get("cpu_type", "shared")
         arch = st.get("architecture", "x86")
+        is_deprecated = bool(st.get("deprecated"))
         if cpu_type == "dedicated":
-            group = "Dedicated vCPU (پرفورمنس اختصاصی)"
+            group = "Dedicated vCPU"
         elif arch == "arm":
-            group = "Shared ARM64 (بهینه و اقتصادی)"
+            group = "Shared ARM64"
         else:
-            group = "Shared x86 (عمومی و اقتصادی)"
+            group = "Shared x86"
         active_types.append({
             "id": st["id"],
             "name": st["name"],
@@ -64,6 +63,7 @@ async def get_creation_catalog(account_id: int, _admin: AdminUser = Depends(get_
             "disk": st["disk"],
             "architecture": arch,
             "cpu_type": cpu_type,
+            "deprecated": is_deprecated,
             "group": group,
             "available_locations": list(prices_by_loc.keys()),
             "prices_by_location": prices_by_loc,
@@ -209,44 +209,9 @@ async def create_server(
 
     acc, client = get_account_and_client(db, payload.account_id)
 
-    # Validate dynamic availability against live Hetzner catalog (never silently substitute OS/type/location)
-    try:
-        locations, server_types, images = await asyncio.gather(
-            client.list_locations(),
-            client.list_server_types(),
-            client.list_images(image_type="system", status="available"),
-        )
-    except HetznerAPIError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
-    loc_obj = next((l for l in locations if l["name"] == payload.location), None)
-    if not loc_obj:
-        raise HTTPException(status_code=400, detail=f"لوکیشن '{payload.location}' در API هتزنر در دسترس نیست.")
-
-    st_obj = next((s for s in server_types if s["name"] == payload.server_type), None)
-    if not st_obj:
-        raise HTTPException(status_code=400, detail=f"پلن '{payload.server_type}' در API هتزنر یافت نشد.")
-    if not any(p.get("location") == payload.location for p in (st_obj.get("prices") or [])):
-        raise HTTPException(status_code=400, detail=f"پلن '{payload.server_type}' در لوکیشن '{payload.location}' ارائه نمی‌شود.")
-
-    target_arch = st_obj.get("architecture", "x86")
-    # Match requested image strictly by name or id AND architecture — NEVER silently fall back to another OS
-    matched_img = next(
-        (
-            img for img in images
-            if (str(img.get("id")) == str(payload.image) or img.get("name") == payload.image)
-            and img.get("architecture", "x86") == target_arch
-            and img.get("status") == "available"
-        ),
-        None,
-    )
-    if not matched_img:
-        raise HTTPException(
-            status_code=400,
-            detail=f"ایمیج سیستم‌عامل '{payload.image}' برای معماری {target_arch} در API هتزنر موجود نیست. جایگزینی خودکار انجام نشد.",
-        )
-
-    # Name generation
+    # Do NOT pre-block server creation based on catalog availability/deprecation/price-location checks.
+    # Send the exact user-selected server_type, location, and image directly to POST /v1/servers
+    # so Hetzner Cloud API itself makes the authoritative decision.
     if payload.auto_generate_name or not payload.name:
         final_name = f"{payload.name_prefix}-{payload.location}-{secrets.token_hex(3)}"
     else:
@@ -267,11 +232,14 @@ async def create_server(
         if not valid:
             raise HTTPException(status_code=400, detail=" ; ".join(errs))
 
+    # Pass numeric image ID as int if user supplied an ID, otherwise exact image name (e.g. "ubuntu-24.04")
+    image_param: Any = int(payload.image) if str(payload.image).strip().isdigit() else payload.image.strip()
+
     hetzner_payload: Dict[str, Any] = {
         "name": final_name,
-        "server_type": payload.server_type,
-        "image": matched_img["id"],  # Pass exact API-resolved image ID matching requested OS & architecture
-        "location": payload.location,
+        "server_type": payload.server_type.strip(),
+        "image": image_param,
+        "location": payload.location.strip(),
         "start_after_create": payload.start_after_create,
         "public_net": {"enable_ipv4": payload.enable_ipv4, "enable_ipv6": payload.enable_ipv6},
         "labels": payload.labels,
@@ -286,8 +254,6 @@ async def create_server(
         hetzner_payload["placement_group"] = payload.placement_group
     if final_user_data:
         hetzner_payload["user_data"] = final_user_data
-    if payload.backups:
-        hetzner_payload["automount"] = False
 
     task = task_manager.create_task_record(
         db,
@@ -296,7 +262,12 @@ async def create_server(
         account_name=acc.name,
         admin_username=admin.username,
         server_name=final_name,
-        payload_summary={"location": payload.location, "server_type": payload.server_type, "image": matched_img.get("name"), "backups": payload.backups},
+        payload_summary={
+            "location": hetzner_payload["location"],
+            "server_type": hetzner_payload["server_type"],
+            "image": str(image_param),
+            "backups": payload.backups,
+        },
     )
 
     ip = get_client_ip(request)
@@ -307,6 +278,7 @@ async def create_server(
             account_id=acc.id,
             account_name=acc.name,
             payload=hetzner_payload,
+            enable_backups=payload.backups,
             admin_id=admin.id,
             admin_username=admin.username,
             ip_address=ip,

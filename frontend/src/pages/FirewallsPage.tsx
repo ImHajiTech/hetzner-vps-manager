@@ -3,9 +3,11 @@ import { Plus, Shield, Trash2 } from 'lucide-react';
 import { apiRequest } from '../services/api';
 import { HetznerAccount } from '../types';
 import { useSettings } from '../hooks/useSettings';
+import { useI18n } from '../i18n/useI18n';
 
 export const FirewallsPage: React.FC = () => {
   const { settings } = useSettings();
+  const { t } = useI18n();
   const [accounts, setAccounts] = useState<HetznerAccount[]>([]);
   const [firewalls, setFirewalls] = useState<any[]>([]);
   const [accountId, setAccountId] = useState<number | ''>('');
@@ -34,7 +36,7 @@ export const FirewallsPage: React.FC = () => {
     e.preventDefault();
     setErr(null); setMsg(null);
     if (!sshCidr.trim()) {
-      setErr('برای امنیت بیشتر، رنج IP مجاز برای SSH (مثلاً 1.2.3.4/32) را مشخص کنید.');
+      setErr(t('fw.sshCidrRequired'));
       return;
     }
     const rules: any[] = [
@@ -46,7 +48,7 @@ export const FirewallsPage: React.FC = () => {
     try {
       await apiRequest('/firewalls', { method: 'POST', body: { account_id: Number(accountId), name, rules } });
       setName('');
-      setMsg('فایروال با سیاست امن پیش‌فرض ایجاد شد.');
+      setMsg(t('fw.createdMsg'));
       load();
     } catch (e: any) {
       setErr(e.message);
@@ -59,7 +61,7 @@ export const FirewallsPage: React.FC = () => {
     setErr(null); setMsg(null);
     try {
       await apiRequest(`/firewalls/${accId}/${fwId}/apply`, { method: 'POST', body: { server_ids: [sid] } });
-      setMsg(`فایروال به سرور #${sid} متصل شد.`);
+      setMsg(t('fw.assignedMsg', { id: sid }));
       load();
     } catch (e: any) { setErr(e.message); }
   };
@@ -70,7 +72,7 @@ export const FirewallsPage: React.FC = () => {
   };
 
   const handleDelete = async (accId: number, fwId: number) => {
-    if (!confirm('فایروال حذف شود؟')) return;
+    if (!confirm(t('fw.deleteConfirm'))) return;
     try {
       await apiRequest(`/firewalls/${accId}/${fwId}`, { method: 'DELETE' });
       load();
@@ -80,8 +82,8 @@ export const FirewallsPage: React.FC = () => {
   return (
     <div className="space-y-6 max-w-5xl">
       <div>
-        <h1 className="text-2xl font-bold text-white">مدیریت فایروال‌های Hetzner Cloud</h1>
-        <p className="text-xs text-slate-400 mt-1">سیاست امنیتی پیش‌فرض: محدودسازی SSH به IP مدیر، مسدودسازی ترافیک ورودی غیرضروری و محافظت در برابر قفل شدن دسترسی.</p>
+        <h1 className="text-2xl font-bold text-white">{t('fw.title')}</h1>
+        <p className="text-xs text-slate-400 mt-1">{t('fw.subtitle')}</p>
       </div>
 
       {msg && <div className="card p-3.5 border-emerald-500/40 text-xs text-emerald-300">{msg}</div>}
@@ -90,26 +92,26 @@ export const FirewallsPage: React.FC = () => {
       <form onSubmit={handleCreate} className="card p-6 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label className="block text-xs text-slate-300 mb-1.5">حساب هتزنر</label>
+            <label className="block text-xs text-slate-300 mb-1.5">{t('fw.account')}</label>
             <select value={accountId} onChange={(e) => setAccountId(Number(e.target.value))} className="input-field">
               {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-300 mb-1.5">نام فایروال</label>
+            <label className="block text-xs text-slate-300 mb-1.5">{t('fw.name')}</label>
             <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="fw-web-strict" className="input-field ltr-tech" />
           </div>
           <div>
-            <label className="block text-xs text-slate-300 mb-1.5">رنج IP مجاز برای SSH (CIDR)</label>
+            <label className="block text-xs text-slate-300 mb-1.5">{t('fw.sshCidr')}</label>
             <input required value={sshCidr} onChange={(e) => setSshCidr(e.target.value)} placeholder="203.0.113.5/32" className="input-field ltr-tech" />
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex gap-5 text-xs text-slate-300">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={allowHttp} onChange={(e) => setAllowHttp(e.target.checked)} />اجازه HTTP (پورت 80)</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={allowHttps} onChange={(e) => setAllowHttps(e.target.checked)} />اجازه HTTPS (پورت 443)</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={allowHttp} onChange={(e) => setAllowHttp(e.target.checked)} />{t('fw.allowHttp')}</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={allowHttps} onChange={(e) => setAllowHttps(e.target.checked)} />{t('fw.allowHttps')}</label>
           </div>
-          <button type="submit" className="btn-primary text-xs"><Plus className="w-4 h-4" />ایجاد فایروال</button>
+          <button type="submit" className="btn-primary text-xs"><Plus className="w-4 h-4" />{t('fw.createBtn')}</button>
         </div>
       </form>
 
@@ -130,7 +132,7 @@ export const FirewallsPage: React.FC = () => {
                   onChange={(e) => setAssignServerId((prev) => ({ ...prev, [fw.id]: e.target.value }))}
                   className="input-field ltr-tech w-32 py-1.5 text-xs"
                 />
-                <button onClick={() => handleAssign(fw.account_id, fw.id)} className="btn-secondary py-1.5 px-3 text-xs">اتصال به سرور</button>
+                <button onClick={() => handleAssign(fw.account_id, fw.id)} className="btn-secondary py-1.5 px-3 text-xs">{t('fw.assignBtn')}</button>
                 <button onClick={() => handleDelete(fw.account_id, fw.id)} className="btn-danger py-1.5 px-2.5 text-xs"><Trash2 className="w-3.5 h-3.5" /></button>
               </div>
             </div>
@@ -145,7 +147,7 @@ export const FirewallsPage: React.FC = () => {
 
             {(fw.applied_to || []).length > 0 && (
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                <span>متصل به سرورها:</span>
+                <span>{t('fw.appliedServers')}</span>
                 {fw.applied_to.map((app: any, i: number) => app.server && (
                   <span key={i} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 ltr-tech">
                     #{app.server.id}

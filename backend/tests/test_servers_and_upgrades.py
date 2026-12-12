@@ -136,3 +136,81 @@ def test_account_crud_never_exposes_raw_token(auth_client):
 
     listed = auth_client.get("/api/v1/accounts").json()
     assert raw_token not in str(listed)
+
+
+@pytest.mark.asyncio
+async def test_hetzner_error_classification_412_403_422():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/servers" and request.method == "POST":
+            body = request.read().decode()
+            if "unavail" in body:
+                return httpx.Response(412, json={"error": {"code": "resource_unavailable", "message": "location nbg1 temporarily out of stock"}})
+            if "limit" in body:
+                return httpx.Response(403, json={"error": {"code": "resource_limit_exceeded", "message": "Primary IP limit exceeded"}})
+            if "badinput" in body:
+                return httpx.Response(422, json={"error": {"code": "invalid_input", "message": "invalid server_type"}})
+            return httpx.Response(403, json={"error": {"code": "forbidden", "message": "read-only token"}})
+        return httpx.Response(404, json={"error": {"code": "not_found", "message": "not found"}})
+
+    client = HetznerCloudClient("test_token_1234567890", dry_run=False, transport=httpx.MockTransport(handler), max_retries=0)
+
+    with pytest.raises(HetznerAPIError) as e412:
+        await client.create_server({"name": "unavail-1", "server_type": "cx22", "location": "nbg1", "image": "ubuntu-24.04"})
+    assert e412.value.status_code == 412
+    assert e412.value.error_code == "resource_unavailable"
+    assert "412 resource_unavailable" in e412.value.message
+
+    with pytest.raises(HetznerAPIError) as e403_limit:
+        await client.create_server({"name": "limit-1", "server_type": "cx22", "location": "nbg1", "image": "ubuntu-24.04"})
+    assert e403_limit.value.status_code == 403
+    assert e403_limit.value.error_code == "resource_limit_exceeded"
+    assert "quota/limit exceeded" in e403_limit.value.message
+    assert "token permissions" not in e403_limit.value.message
+
+    with pytest.raises(HetznerAPIError) as e403_perm:
+        await client.create_server({"name": "perm-1", "server_type": "cx22", "location": "nbg1", "image": "ubuntu-24.04"})
+    assert e403_perm.value.status_code == 403
+    assert "token permissions" in e403_perm.value.message
+
+    with pytest.raises(HetznerAPIError) as e422:
+        await client.create_server({"name": "badinput-1", "server_type": "cx999", "location": "nbg1", "image": "ubuntu-24.04"})
+    assert e422.value.status_code == 422
+    assert e422.value.error_code == "invalid_input"
+
+
+def test_bigint_hetzner_action_and_server_ids(db_session):
+    from app.models.task import BackgroundTask
+    from app.models.audit import AuditLog
+
+    big_action_id = 673519598136882
+    big_server_id = 180183031000
+
+    task = BackgroundTask(
+        id="test-bigint-task-1",
+        task_type="create_server",
+        status="running",
+        progress=30,
+        step_message="Testing 64-bit IDs",
+        account_id=1,
+        account_name="Main",
+        server_id=big_server_id,
+        server_name="srv-big",
+        hetzner_action_id=big_action_id,
+        admin_username="admin",
+    )
+    db_session.add(task)
+
+    log = AuditLog(
+        admin_username="admin",
+        operation="server.create",
+        target_server_id=big_server_id,
+        target_server_name="srv-big",
+        result="success",
+    )
+    db_session.add(log)
+    db_session.commit()
+
+    fetched_task = db_session.query(BackgroundTask).filter(BackgroundTask.id == "test-bigint-task-1").first()
+    assert fetched_task is not None
+    assert fetched_task.hetzner_action_id == big_action_id
+    assert fetched_task.server_id == big_server_id

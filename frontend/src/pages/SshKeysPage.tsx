@@ -2,8 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { KeyRound, Plus, Trash2 } from 'lucide-react';
 import { apiRequest } from '../services/api';
 import { HetznerAccount } from '../types';
+import { useI18n } from '../i18n/useI18n';
 
 export const SshKeysPage: React.FC = () => {
+  const { t } = useI18n();
   const [accounts, setAccounts] = useState<HetznerAccount[]>([]);
   const [keys, setKeys] = useState<any[]>([]);
   const [accountId, setAccountId] = useState<number | ''>('');
@@ -28,7 +30,7 @@ export const SshKeysPage: React.FC = () => {
     try {
       await apiRequest('/ssh-keys', { method: 'POST', body: { account_id: Number(accountId), name, public_key: publicKey } });
       setName(''); setPublicKey('');
-      setMsg('کلید عمومی SSH با موفقیت در هتزنر ثبت شد.');
+      setMsg(t('ssh.addedMsg'));
       load();
     } catch (e: any) {
       setErr(e.message);
@@ -36,7 +38,7 @@ export const SshKeysPage: React.FC = () => {
   };
 
   const handleDelete = async (accId: number, id: number) => {
-    if (!confirm('این کلید SSH از حساب هتزنر حذف شود؟')) return;
+    if (!confirm(t('ssh.deleteConfirm'))) return;
     await apiRequest(`/ssh-keys/${accId}/${id}`, { method: 'DELETE' });
     load();
   };
@@ -44,8 +46,8 @@ export const SshKeysPage: React.FC = () => {
   return (
     <div className="space-y-6 max-w-5xl">
       <div>
-        <h1 className="text-2xl font-bold text-white">مدیریت کلیدهای SSH</h1>
-        <p className="text-xs text-slate-400 mt-1">فقط کلیدهای عمومی (Public Key) پذیرفته می‌شوند؛ کلید خصوصی هرگز ذخیره یا ارسال نمی‌شود.</p>
+        <h1 className="text-2xl font-bold text-white">{t('ssh.title')}</h1>
+        <p className="text-xs text-slate-400 mt-1">{t('ssh.subtitle')}</p>
       </div>
 
       {msg && <div className="card p-3.5 border-emerald-500/40 text-xs text-emerald-300">{msg}</div>}
@@ -54,22 +56,22 @@ export const SshKeysPage: React.FC = () => {
       <form onSubmit={handleAdd} className="card p-6 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs text-slate-300 mb-1.5">حساب هتزنر</label>
+            <label className="block text-xs text-slate-300 mb-1.5">{t('ssh.account')}</label>
             <select value={accountId} onChange={(e) => setAccountId(Number(e.target.value))} className="input-field" required>
               {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-300 mb-1.5">نام کلید</label>
+            <label className="block text-xs text-slate-300 mb-1.5">{t('ssh.keyName')}</label>
             <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="admin-ed25519" className="input-field ltr-tech" />
           </div>
         </div>
         <div>
-          <label className="block text-xs text-slate-300 mb-1.5">محتوای کلید عمومی (OpenSSH Public Key)</label>
+          <label className="block text-xs text-slate-300 mb-1.5">{t('ssh.pubKeyLabel')}</label>
           <textarea rows={3} required value={publicKey} onChange={(e) => setPublicKey(e.target.value)} placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA..." className="input-field ltr-tech text-xs" />
         </div>
         <div className="flex justify-end">
-          <button type="submit" className="btn-primary text-xs"><Plus className="w-4 h-4" />افزودن کلید عمومی</button>
+          <button type="submit" className="btn-primary text-xs"><Plus className="w-4 h-4" />{t('ssh.addBtn')}</button>
         </div>
       </form>
 
@@ -77,10 +79,10 @@ export const SshKeysPage: React.FC = () => {
         <table className="w-full text-xs">
           <thead className="bg-navy-800/70 text-slate-400">
             <tr>
-              <th className="text-right p-4">نام کلید</th>
-              <th className="text-right p-4">حساب</th>
-              <th className="text-right p-4">اثر انگشت (Fingerprint)</th>
-              <th className="text-left p-4">عملیات</th>
+              <th className="text-start p-4">{t('ssh.colName')}</th>
+              <th className="text-start p-4">{t('ssh.colAccount')}</th>
+              <th className="text-start p-4">{t('ssh.colFingerprint')}</th>
+              <th className="text-end p-4">{t('servers.colActions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60">
@@ -89,12 +91,12 @@ export const SshKeysPage: React.FC = () => {
                 <td className="p-4 text-white font-semibold flex items-center gap-2"><KeyRound className="w-4 h-4 text-blue-400" />{k.name}</td>
                 <td className="p-4 text-slate-300">{k.account_name}</td>
                 <td className="p-4 ltr-tech text-slate-400">{k.fingerprint}</td>
-                <td className="p-4 text-left">
+                <td className="p-4 text-end">
                   <button onClick={() => handleDelete(k.account_id, k.id)} className="btn-danger py-1 px-2.5 text-xs"><Trash2 className="w-3.5 h-3.5" /></button>
                 </td>
               </tr>
             ))}
-            {keys.length === 0 && <tr><td colSpan={4} className="p-6 text-center text-slate-500">کلید SSH ثبت نشده است.</td></tr>}
+            {keys.length === 0 && <tr><td colSpan={4} className="p-6 text-center text-slate-500">{t('ssh.empty')}</td></tr>}
           </tbody>
         </table>
       </div>

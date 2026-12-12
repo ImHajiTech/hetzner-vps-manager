@@ -41,3 +41,12 @@ def test_cloud_init_validator_flags_invalid_yaml_and_private_keys():
 
     valid2, errors2, _w2, _k2 = validate_cloud_init_yaml("#cloud-config\nfoo: -----BEGIN RSA PRIVATE KEY-----")
     assert valid2 is False
+
+
+def test_settings_language_validation():
+    from app.schemas.resources import AppSettingsUpdate
+    for lang in ("fa", "en", "ru", "zh"):
+        obj = AppSettingsUpdate(language=lang)
+        assert obj.language == lang
+    with pytest.raises(ValidationError):
+        AppSettingsUpdate(language="de")

@@ -1,3 +1,5 @@
+import { Language } from '../i18n/translations';
+
 export interface AdminProfile {
   id: number;
   username: string;
@@ -111,6 +113,7 @@ export interface UpgradePreviewResponse {
 }
 
 export interface AppSettings {
+  language: Language;
   use_jalali_dates: boolean;
   use_persian_digits: boolean;
   default_ssh_allowed_cidr: string;

@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_URL="https://github.com/ImHajiTech/hetzner-vps-manager.git"
+# =============================================================================
+# Hetzner Cloud VPS Manager — One-Click Production Installer (Ubuntu 22.04/24.04)
+# Supports: Persian (FA), English (EN), Russian (RU), Chinese (ZH)
+# =============================================================================
+
+REPO_URL="${REPO_URL:-https://github.com/ImHajiTech/hetzner-vps-manager.git}"
 APP_USER="hetznermgr"
 APP_DIR="/opt/hetzner-vps-panel"
 ENV_DIR="/etc/hetzner-vps-panel"
@@ -10,30 +15,30 @@ LOG_DIR="/var/log/hetzner-vps-panel"
 BACKUP_DIR="/var/backups/hetzner-vps-panel"
 
 if [[ $EUID -ne 0 ]]; then
-  echo "Error: Please run as root (sudo bash ...)."
+  echo "Error: Please run this installer as root (sudo bash ...)."
   exit 1
 fi
 
 echo "============================================================"
-echo "   Hetzner Cloud VPS Manager - One-Click Ubuntu Installer"
+echo "   Hetzner Cloud VPS Manager — One-Click Ubuntu Installer"
+echo "   Languages: فارسی | English | Русский | 中文"
 echo "============================================================"
 
-# دریافت اطلاعات به‌صورت تعاملی (سازگار با curl | bash)
-read -rp "Enter your panel domain (e.g. panel.example.com) [leave empty for HTTP IP-only]: " DOMAIN </dev/tty
-read -rp "Enter initial admin username [default: admin]: " ADMIN_USER </dev/tty
+read -rp "Panel domain (e.g. panel.example.com) [leave empty for HTTP IP-only]: " DOMAIN </dev/tty
+read -rp "Initial admin username [default: admin]: " ADMIN_USER </dev/tty
 ADMIN_USER="${ADMIN_USER:-admin}"
 
 while true; do
-  read -rsp "Enter initial admin password (min 12 chars): " ADMIN_PASS </dev/tty
+  read -rsp "Initial admin password (min 12 chars): " ADMIN_PASS </dev/tty
   echo ""
   if [[ ${#ADMIN_PASS} -ge 12 ]]; then
     break
   fi
-  echo "Password must be at least 12 characters. Try again."
+  echo "Password must be at least 12 characters. Please try again."
 done
 
 export DEBIAN_FRONTEND=noninteractive
-echo "==> [1/7] Installing dependencies (Python 3, PostgreSQL, Node.js 20, Caddy, UFW, Fail2ban)..."
+echo "==> [1/7] Installing system packages (Python 3, PostgreSQL, Node.js 20, Caddy, UFW, Fail2ban)..."
 apt-get update -qq
 apt-get install -y -qq git curl gnupg ca-certificates lsb-release rsync openssl ufw fail2ban   python3 python3-venv python3-pip postgresql postgresql-contrib caddy
 
@@ -44,7 +49,7 @@ fi
 
 systemctl enable --now postgresql caddy fail2ban
 
-echo "==> [2/7] Configuring UFW Firewall & Fail2ban..."
+echo "==> [2/7] Configuring UFW firewall and Fail2ban..."
 ufw default deny incoming >/dev/null
 ufw default allow outgoing >/dev/null
 ufw allow 22/tcp comment 'SSH' >/dev/null
@@ -63,21 +68,21 @@ bantime = 1h
 F2B
 systemctl restart fail2ban
 
-echo "==> [3/7] Creating non-root user and cloning repository into $APP_DIR..."
+echo "==> [3/7] Creating non-root service user and syncing repository into $APP_DIR..."
 id -u "$APP_USER" >/dev/null 2>&1 ||   useradd --system --create-home --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$APP_USER"
 
 mkdir -p "$APP_DIR" "$ENV_DIR" "$DATA_DIR" "$LOG_DIR" "$BACKUP_DIR"
 
 TMP_CLONE=$(mktemp -d)
+trap 'rm -rf "$TMP_CLONE"' EXIT
 git clone --depth 1 "$REPO_URL" "$TMP_CLONE"
 rsync -a --exclude='.git' --exclude='venv' --exclude='node_modules' --exclude='.env' "$TMP_CLONE/" "$APP_DIR/"
-rm -rf "$TMP_CLONE"
 
 chown -R "$APP_USER:$APP_USER" "$APP_DIR" "$ENV_DIR" "$DATA_DIR" "$LOG_DIR"
 chmod 755 "$APP_DIR"
-chmod 750 "$APP_DIR/backend" "$ENV_DIR" "$DATA_DIR" "$LOG_DIR"
+chmod 750 "$APP_DIR/backend" "$APP_DIR/scripts" "$ENV_DIR" "$DATA_DIR" "$LOG_DIR"
 
-echo "==> [4/7] Configuring PostgreSQL & encrypted environment (.env)..."
+echo "==> [4/7] Configuring PostgreSQL database and encrypted .env..."
 ENV_FILE="$ENV_DIR/.env"
 if [[ ! -f "$ENV_FILE" ]]; then
   DB_PASS=$(openssl rand -hex 24)
@@ -128,7 +133,7 @@ ENVEOF
   chmod 600 "$ENV_FILE"
 fi
 
-echo "==> [5/7] Setting up Python backend, database migrations & admin user..."
+echo "==> [5/7] Setting up Python backend, running migrations & creating admin..."
 sudo -u "$APP_USER" python3 -m venv "$APP_DIR/venv"
 sudo -u "$APP_USER" "$APP_DIR/venv/bin/pip" install --upgrade pip -q
 sudo -u "$APP_USER" "$APP_DIR/venv/bin/pip" install -r "$APP_DIR/backend/requirements.txt" -q
@@ -158,7 +163,7 @@ sudo -u "$APP_USER" bash -c '
 chmod 755 "$APP_DIR/frontend" "$APP_DIR/frontend/dist"
 chmod -R a+rX "$APP_DIR/frontend/dist"
 
-echo "==> [7/7] Configuring Systemd service, Caddy Reverse Proxy & daily backups..."
+echo "==> [7/7] Configuring Systemd service, Caddy HTTPS reverse proxy & daily backups..."
 cat > /etc/systemd/system/hetzner-vps-panel.service <<'UNIT'
 [Unit]
 Description=Hetzner Cloud VPS Manager (FastAPI Backend)
@@ -201,6 +206,7 @@ ${SITE_ADDR} {
 
 	handle {
 		header {
+			Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
 			X-Content-Type-Options "nosniff"
 			X-Frame-Options "DENY"
 			Referrer-Policy "strict-origin-when-cross-origin"
@@ -215,7 +221,6 @@ CADDYEOF
 caddy fmt --overwrite /etc/caddy/Caddyfile
 systemctl restart caddy
 
-# بکاپ روزانه خودکار
 cat > "$APP_DIR/scripts/backup.sh" <<'BKEOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -229,6 +234,7 @@ tar -czf "${BACKUP_DIR}/hcm-backup-${STAMP}.tar.gz" -C "$BACKUP_DIR" "hcm-backup
 rm -rf "$TARGET"
 chmod 600 "${BACKUP_DIR}/hcm-backup-${STAMP}.tar.gz"
 find "$BACKUP_DIR" -maxdepth 1 -name 'hcm-backup-*.tar.gz' -type f -mtime +14 -delete
+echo "Backup created: ${BACKUP_DIR}/hcm-backup-${STAMP}.tar.gz"
 BKEOF
 chmod 750 "$APP_DIR/scripts/backup.sh"
 echo "0 3 * * * root /opt/hetzner-vps-panel/scripts/backup.sh >> /var/log/hetzner-vps-panel/backup.log 2>&1" > /etc/cron.d/hetzner-vps-panel-backup

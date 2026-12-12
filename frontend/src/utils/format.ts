@@ -1,3 +1,5 @@
+import { Language } from '../i18n/translations';
+
 const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
 
 export function toPersianDigits(input: string | number, enabled = true): string {
@@ -17,12 +19,24 @@ export function formatEur(amount: number, usePersianDigits = true, decimals = 2)
   return `${sign}€${toPersianDigits(abs, usePersianDigits)}`;
 }
 
-export function formatDate(iso: string | null | undefined, useJalali = true, usePersianDigits = true): string {
+export function formatDate(
+  iso: string | null | undefined,
+  useJalali = true,
+  usePersianDigits = true,
+  lang: Language = 'fa'
+): string {
   if (!iso) return '—';
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return iso;
   try {
-    const locale = useJalali ? 'fa-IR-u-ca-persian' : 'en-GB';
+    let locale = 'en-GB';
+    if (lang === 'fa') {
+      locale = useJalali ? 'fa-IR-u-ca-persian' : 'en-GB';
+    } else if (lang === 'ru') {
+      locale = 'ru-RU';
+    } else if (lang === 'zh') {
+      locale = 'zh-CN';
+    }
     const str = new Intl.DateTimeFormat(locale, {
       year: 'numeric',
       month: '2-digit',
@@ -30,7 +44,12 @@ export function formatDate(iso: string | null | undefined, useJalali = true, use
       hour: '2-digit',
       minute: '2-digit',
     }).format(dt);
-    return useJalali ? (usePersianDigits ? str : str.replace(/[۰-۹]/g, (c) => String(PERSIAN_DIGITS.indexOf(c)))) : toPersianDigits(str, usePersianDigits);
+    if (lang === 'fa' && useJalali) {
+      return usePersianDigits
+        ? str
+        : str.replace(/[۰-۹]/g, (c) => String(PERSIAN_DIGITS.indexOf(c)));
+    }
+    return lang === 'fa' ? toPersianDigits(str, usePersianDigits) : str;
   } catch {
     return dt.toISOString();
   }

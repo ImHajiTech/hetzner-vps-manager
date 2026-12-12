@@ -11,6 +11,7 @@ from app.security.deps import get_current_admin
 router = APIRouter(prefix="/settings", tags=["Settings"])
 
 DEFAULTS = {
+    "language": "fa",
     "use_jalali_dates": True,
     "use_persian_digits": True,
     "default_ssh_allowed_cidr": "",

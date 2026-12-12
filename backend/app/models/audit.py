@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, Integer, JSON, String, Text
+from sqlalchemy import BigInteger, DateTime, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
@@ -18,7 +18,7 @@ class AuditLog(Base):
     operation: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     account_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     account_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    target_server_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    target_server_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     target_server_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     previous_config: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     new_config: Mapped[dict | None] = mapped_column(JSON, nullable=True)

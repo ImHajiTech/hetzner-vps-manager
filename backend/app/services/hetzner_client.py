@@ -98,14 +98,25 @@ class HetznerCloudClient:
 
                 if resp.status_code >= 400:
                     err = data.get("error", {}) if isinstance(data, dict) else {}
-                    code = err.get("code", f"http_{resp.status_code}")
-                    msg = err.get("message") or f"Hetzner API returned HTTP {resp.status_code}"
+                    code = str(err.get("code") or f"http_{resp.status_code}")
+                    raw_msg = err.get("message") or f"Hetzner API returned HTTP {resp.status_code}"
                     if resp.status_code == 401:
-                        msg = "Invalid Hetzner Cloud API token (401 Unauthorized)."
+                        msg = f"Invalid Hetzner Cloud API token (401 {code}): {raw_msg}"
                     elif resp.status_code == 403:
-                        msg = f"Insufficient Hetzner API token permissions (403 Forbidden): {msg}"
+                        if code == "resource_limit_exceeded":
+                            msg = f"Hetzner account quota/limit exceeded (403 resource_limit_exceeded): {raw_msg}"
+                        else:
+                            msg = f"Insufficient Hetzner API token permissions (403 {code}): {raw_msg}"
+                    elif resp.status_code == 412 or code == "resource_unavailable":
+                        msg = f"Hetzner resource unavailable (412 {code}): {raw_msg}"
+                    elif resp.status_code == 422 or code == "invalid_input":
+                        msg = f"Invalid request parameters (422 {code}): {raw_msg}"
+                    elif resp.status_code == 409:
+                        msg = f"Resource conflict (409 {code}): {raw_msg}"
                     elif resp.status_code == 429:
-                        msg = "Hetzner Cloud API rate limit exceeded (429). Please retry shortly."
+                        msg = f"Hetzner Cloud API rate limit exceeded (429 {code}): {raw_msg}"
+                    else:
+                        msg = f"Hetzner API error ({resp.status_code} {code}): {raw_msg}"
                     raise HetznerAPIError(message=msg, status_code=resp.status_code, error_code=code, details=err.get("details"))
 
                 return data

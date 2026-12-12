@@ -64,6 +64,7 @@ class CloudInitValidateResponse(BaseModel):
 
 
 class AppSettingsUpdate(BaseModel):
+    language: str | None = Field(default=None, pattern="^(fa|en|ru|zh)$")
     use_jalali_dates: bool | None = None
     use_persian_digits: bool | None = None
     default_ssh_allowed_cidr: str | None = Field(default=None, max_length=128)

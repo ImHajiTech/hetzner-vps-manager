@@ -84,6 +84,7 @@ async def run_create_server_task(
     account_id: int,
     account_name: str,
     payload: Dict[str, Any],
+    enable_backups: bool = False,
     admin_id: int,
     admin_username: str,
     ip_address: str,
@@ -111,6 +112,16 @@ async def run_create_server_task(
                 action_id,
                 on_progress=lambda p, _st: _update_task(task_id, progress=min(90, 30 + int(p * 0.6)), step_message=f"در حال راه‌اندازی سرور ({p}٪)..."),
             )
+
+        if enable_backups and not res.get("dry_run"):
+            _update_task(task_id, progress=92, step_message="در حال فعال‌سازی بکاپ خودکار سرور...")
+            try:
+                bk_res = await client.server_action(server_id, "enable_backup")
+                bk_action = bk_res.get("action") or {}
+                if bk_action.get("id") and bk_action.get("status") != "success":
+                    await client.wait_for_action(bk_action["id"], timeout_seconds=120)
+            except Exception as bk_exc:
+                logger.warning("Server %s created, but enable_backup failed: %s", server_id, bk_exc)
 
         final_server = server if res.get("dry_run") else await client.get_server(server_id)
         normalized = normalize_server_summary(final_server, account_id, account_name)
